@@ -1,4 +1,5 @@
 # array_top integration: CSRs, host buffer port, job queue, requant, util
+import os
 import random
 
 import cocotb
@@ -14,10 +15,11 @@ from helpers.array_model import (
 from helpers.bfm import ApbMaster, HostPort
 
 CLK_NS = 10
+IO_DIV = int(os.environ.get("IO_DIV", 4))   # i_clk_io = i_clk / IO_DIV, edges aligned
 
 def _has_rtl_hierarchy() -> bool:
     try:
-        return cocotb.top.u_scheduler is not None
+        return cocotb.top.a_sel_oh is not None
     except AttributeError:          # flattened gate-level netlist
         return False
 
@@ -33,11 +35,11 @@ class FeedProbe:
             cocotb.start_soon(self._run(dut))
 
     async def _run(self, dut):
-        valid = dut.u_scheduler.o_a_valid
+        valid = dut.a_sel_oh
         while True:
             await RisingEdge(dut.i_clk)
             await ReadOnly()
-            if valid.value:
+            if int(valid.value):
                 self.cycles.append(now_cycles())
 
     def utilisation(self) -> float | None:
@@ -92,11 +94,12 @@ class Accel:
 
 async def setup(dut) -> Accel:
     cocotb.start_soon(Clock(dut.i_clk, CLK_NS, unit="ns").start())
-    apb, host = ApbMaster(dut, dut.i_clk), HostPort(dut, dut.i_clk)
+    cocotb.start_soon(Clock(dut.i_clk_io, CLK_NS * IO_DIV, unit="ns").start())
+    apb, host = ApbMaster(dut, dut.i_clk_io), HostPort(dut, dut.i_clk)
     dut.i_rstn.value = 0
     await Timer(35, unit="ns")
     dut.i_rstn.value = 1
-    await ClockCycles(dut.i_clk, 4)
+    await ClockCycles(dut.i_clk_io, 4)
     return Accel(dut, apb, host)
 
 
@@ -160,7 +163,35 @@ async def host_port_throughput(dut):
     assert got == rows
     assert await acc.host.read(buf_addr(2, r) for r in range(BUF_ROWS)) == rows2
     dut._log.info(f"{BUF_ROWS} rows: write {t_wr} cycles, read {t_rd} cycles, write+read concurrently {t_both} cycles")
-    assert t_wr <= BUF_ROWS + 3 and t_rd <= BUF_ROWS + 5 and t_both <= BUF_ROWS + 5, "host port below 1 row/cycle"
+    assert t_wr <= 2*BUF_ROWS + 3 and t_rd <= 2*BUF_ROWS + 7 and t_both <= 2*BUF_ROWS + 7, "stream bubbles"
+
+
+@cocotb.test()
+async def stalled_write_head(dut):
+    """Hold an assembled row behind issue and stall the next packet."""
+    if not _has_rtl_hierarchy():
+        return
+    acc = await setup(dut)
+    rng = random.Random(91)
+    w, a = random_matrix(rng, N), random_matrix(rng, BUF_ROWS)
+    await acc.write_weights(0, 0, w)
+    await acc.write_matrix(1, a)
+    rq = Rq(65535, 31, -128)
+    await acc.push(Job(BUF_ROWS, a_buf=1, r_buf=2), rq)
+    for _ in range(128):
+        await RisingEdge(dut.i_clk)
+        if int(dut.is_sel.value) == 2:
+            break
+    else:
+        raise AssertionError("activation issue never started")
+    beats = [(buf_addr(b, 0), rng.getrandbits(8 * N)) for b in (1, 3, 4)]
+    writer = cocotb.start_soon(acc.host.write(beats))
+    await ClockCycles(dut.i_clk, 6)
+    assert int(dut.s_axis_tready.value) == 0
+    assert int(dut.hw_pend.value) == (1 << 1)
+    await writer
+    assert await acc.host.read(addr for addr, _ in beats) == [word for _, word in beats]
+    assert await acc.read_matrix(2, BUF_ROWS) == gemm_rq(a, w, rq)
 
 
 @cocotb.test()
@@ -226,14 +257,21 @@ async def run_stream(acc: Accel, jobs, acts, rq: Rq, weights_of, preloaded=None)
             push = cocotb.start_soon(push_in_order(j, job, push))
         await push
 
-    async def reader():
+    async def request_results():
         for j, job in enumerate(jobs):
             await pushed[j].wait()
-            results[j] = await acc.read_matrix(job.r_buf, job.rows)
+            header = buf_addr(job.r_buf, 0) | ((job.rows-1) << 32)
+            await acc.host.tx.send([(header, 1)])
+
+    async def reader():
+        for j, job in enumerate(jobs):
+            results[j] = [unpack_row(row) for row in await acc.host.receive([job.rows])]
             read_done[j].set()
 
     w = cocotb.start_soon(writer())
+    requests = cocotb.start_soon(request_results())
     await reader()
+    await requests
     await w
     a_of = dict(preloaded or {})
     for j, job in enumerate(jobs):
@@ -249,7 +287,7 @@ def log_util(dut, what: str, probe: FeedProbe):
         return
     dut._log.info(f"{what}: array utilisation {util:.3f} (rows fed / cycles, first to last row); "
                   f"idle stretches (after row, cycles): {probe.gaps()}")
-    assert util > 0.95, f"array idle too often: {util:.3f}"
+    assert util > 0.44, f"below half-rate stream budget: {util:.3f}"
 
 
 @cocotb.test()
@@ -326,7 +364,7 @@ async def queue_overflow_and_irq(dut):
     assert status_jobs_done(status) == QUEUE and status_queued(status) == 0
     assert await acc.apb.read(CSR_EVENTS) == (EV_OVERFLOW | EV_DONE, 0)
     assert await acc.apb.write(CSR_EVENTS, EV_OVERFLOW | EV_DONE) == 0
-    await RisingEdge(dut.i_clk)
+    await RisingEdge(dut.i_clk_io)
     assert dut.o_irq.value == 0
 
 
@@ -355,10 +393,68 @@ async def reset_mid_job(dut):
     dut.i_rstn.value = 0 # async assert
     await Timer(1, unit="ns")
     dut.i_rstn.value = 1
-    await ClockCycles(dut.i_clk, 4)
+    await ClockCycles(dut.i_clk_io, 4)
     assert await acc.status() == 0
-    assert dut.o_wr_ready.value == 1 and dut.o_rd_ready.value == 1
+    assert dut.s_axis_tready.value == 1 and dut.m_axis_tvalid.value == 0
     acc.rq = None                                     # CSRs are back at reset values
     await acc.push(Job(1, a_buf=1, r_buf=2), Rq())    # and the queue works again
     await acc.read_matrix(2, 1)
     assert status_jobs_done(await acc.status()) == 1
+
+
+@cocotb.test()
+async def axis_stalls_and_framing(dut):
+    acc = await setup(dut)
+    rng = random.Random(790)
+    rows = [rng.getrandbits(128) for _ in range(64)]
+    addrs = [buf_addr(0, i) for i in range(64)]
+    await acc.host.write(zip(addrs, rows))
+    await FallingEdge(dut.i_clk)
+    dut.m_axis_tready.value = 0
+    reader = cocotb.start_soon(acc.host.read(addrs))
+    await ClockCycles(dut.i_clk, 12)
+    assert dut.m_axis_tvalid.value
+    for _ in range(350):
+        await FallingEdge(dut.i_clk)
+        dut.m_axis_tready.value = rng.getrandbits(1)
+    await FallingEdge(dut.i_clk)
+    dut.m_axis_tready.value = 1
+    assert await reader == rows
+    await acc.host.tx.send([(addrs[0], 0), (123, 1)])
+    assert await acc.host.read(addrs[:1]) == rows[:1]
+    assert await acc.apb.read(CSR_EVENTS) == (EV_ADDR_ERR, 0)
+
+
+@cocotb.test()
+async def axis_reset_and_boundary(dut):
+    acc = await setup(dut)
+    end = buf_addr(NBUFS-1, BUF_ROWS-1)
+    await acc.host.write([(0, 17)])
+    await acc.host.tx.send([(end, 0), (1, 0), (2, 0), (3, 0), (4, 1)])
+    assert await acc.host.read([end, 0]) == [1 + (2 << 64), 17]
+    assert await acc.apb.read(CSR_EVENTS) == (EV_ADDR_ERR, 0)
+    await acc.host.tx.send([(0, 0), (42, 0)])
+    await FallingEdge(dut.i_clk)
+    dut.i_rstn.value = 0
+    await ClockCycles(dut.i_clk_io, 3)
+    dut.i_rstn.value = 1
+    await ClockCycles(dut.i_clk_io, 4)
+    assert await acc.host.read([0]) == [17]
+
+
+@cocotb.test()
+async def every_buffer_every_role(dut):
+    """Every physical pair serves W, A and R; distinct signed lanes check both halves."""
+    acc = await setup(dut)
+    weights = [[int(r == c) for c in range(N)] for r in range(N)]
+    for w_buf in range(NBUFS):
+        a_buf, r_buf = (w_buf + 1) % NBUFS, (w_buf + 2) % NBUFS
+        acts = [[((w_buf * 17 + row * 11 + lane * 7) % 101) - 50
+                 for lane in range(N)] for row in range(5)]
+        await acc.write_weights(w_buf, w_buf % W_SLOTS, weights)
+        await acc.write_matrix(a_buf, acts)
+        await acc.push(Job(len(acts), a_buf, r_buf, w_buf, w_buf % W_SLOTS), Rq())
+        got = await acc.read_matrix(r_buf, len(acts))
+        assert got == acts, f"identity GEMM failed: W=B{w_buf}, A=B{a_buf}, R=B{r_buf}"
+        await acc.wait_idle()
+        dut._log.info("BUFFER ROLE PASS: W=B%d A=B%d R=B%d; all 16 lanes", w_buf, a_buf, r_buf)

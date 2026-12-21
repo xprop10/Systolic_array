@@ -30,7 +30,7 @@ async def mac_two_banks(dut):
     for w0, w1 in zip(weights, reversed(weights)):
         await load_bank(dut, 0, w0, dw)
         await load_bank(dut, 1, w1, dw)
-        # o_w passes the bank selected for loading (the shift chain to the PE above)
+        # o_w passes the bank selected for loading (the shift chain to the PE below)
         for sel, w in ((0, w0), (1, w1)):
             dut.i_w_sel.value = sel
             await Timer(1, unit="ns")

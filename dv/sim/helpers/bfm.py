@@ -85,29 +85,67 @@ class _Channel:
 class HostPort:
     def __init__(self, dut, clock):
         self.dut, self.clock = dut, clock
-        self.wr = _Channel(clock, dut.i_wr_valid, dut.o_wr_ready, (dut.i_wr_addr, dut.i_wr_data))
-        self.rd = _Channel(clock, dut.i_rd_valid, dut.o_rd_ready, (dut.i_rd_addr,))
-        self.responses: deque[int] = deque()
+        self.tx = _Channel(clock, dut.s_axis_tvalid, dut.s_axis_tready,
+                           (dut.s_axis_tdata, dut.s_axis_tlast))
+        dut.m_axis_tready.value = 1
+        self.responses = deque()
         cocotb.start_soon(self._monitor())
 
     async def _monitor(self):
+        d = self.dut
+        stalled = None
         while True:
-            await RisingEdge(self.clock)
+            await FallingEdge(self.clock)
             await ReadOnly()
-            if self.dut.o_rd_resp_valid.value:
-                self.responses.append(int(self.dut.o_rd_resp_data.value))
-
-    async def write(self, beats) -> None:
-        """beats: iterable of (byte address, row data)."""
-        await self.wr.send((addr & 0xFFFF_FFFF, data) for addr, data in beats)
-
-    async def read(self, addrs) -> list[int]:
-        """Issue every read back to back, then wait for all responses (one reader at a time)."""
-        addrs = list(addrs)
-        assert not self.responses, "unclaimed read responses"
-        await self.rd.send((addr & 0xFFFF_FFFF,) for addr in addrs)
-        for _ in range(100_000):
-            if len(self.responses) >= len(addrs):
-                return [self.responses.popleft() for _ in addrs]
+            if not d.i_rstn.value:
+                stalled = None
+                continue
+            valid = bool(d.m_axis_tvalid.value)
+            beat = (int(d.m_axis_tdata.value), int(d.m_axis_tlast.value)) if valid else None
+            if stalled is not None:
+                assert beat == stalled, "output changed under backpressure"
+            stalled = beat if not d.m_axis_tready.value else None
             await RisingEdge(self.clock)
-        raise TimeoutError(f"{len(self.responses)} of {len(addrs)} read responses")
+            if beat is not None and stalled is None and d.i_rstn.value:
+                self.responses.append(beat)
+
+    @staticmethod
+    def bursts(beats):
+        group = []
+        for addr, data in beats:
+            if group and (len(group) == 64 or addr != group[-1][0] + 16 or addr >= 8192 or addr % 16):
+                yield group
+                group = []
+            group.append((addr, data))
+        if group:
+            yield group
+
+    async def write(self, beats):
+        packet = []
+        for group in self.bursts(beats):
+            packet.append((group[0][0], 0))
+            for i, (_, data) in enumerate(group):
+                packet.extend([(data & ((1 << 64)-1), 0), (data >> 64, int(i == len(group)-1))])
+        await self.tx.send(packet)
+
+    async def read(self, addrs):
+        groups = list(self.bursts((a, None) for a in addrs))
+        assert not self.responses
+        await self.tx.send((g[0][0] | ((len(g)-1) << 32), 1) for g in groups)
+        return await self.receive([len(g) for g in groups])
+
+    async def receive(self, lengths):
+        result = []
+        for length in lengths:
+            for i in range(length):
+                for _ in range(4096):
+                    if len(self.responses) >= 2:
+                        break
+                    await RisingEdge(self.clock)
+                else:
+                    raise TimeoutError("missing AXIS response")
+                lo, low_last = self.responses.popleft()
+                hi, high_last = self.responses.popleft()
+                assert not low_last and high_last == (i == length-1)
+                result.append(lo | (hi << 64))
+        return result

@@ -4,7 +4,7 @@ import os
 import re
 from pathlib import Path
 
-PKG_FILE = Path(__file__).resolve().parents[2] / "rtl" / "array_pkg.sv"
+PKG_FILE = Path(__file__).resolve().parents[3] / "rtl" / "array_pkg.sv"
 
 
 def _clog2(value: int) -> int:

@@ -21,9 +21,10 @@ class ArrayDriver:
         d = self.dut
         await FallingEdge(d.i_clk)
         d.i_a_advance.value = int(advance)
+        d.i_tile_advance.value = int(advance)
         d.i_a_sel.value = sel
         d.i_a_data.value = pack_lanes(row, DW) if row is not None else 0
-        d.i_w_load.value = int(w_row is not None)
+        d.i_w_load.value = int(w_row is not None) << w_sel
         d.i_w_sel.value = w_sel
         d.i_w_data.value = pack_lanes(w_row, DW) if w_row is not None else 0
         if advance:
@@ -42,7 +43,8 @@ class ArrayDriver:
     async def load(self, bank: int, weights, rows=(), sel=0):
         """Load a bank in N cycles while (optionally) feeding rows of the other bank."""
         rows = list(rows)
-        for k, w_row in enumerate(weights):
+        # Shift top-to-bottom: earliest row reaches the bottom PE row.
+        for k, w_row in enumerate(reversed(weights)):
             await self.cycle(rows[k] if k < len(rows) else None, sel, advance=k < len(rows), w_row=w_row, w_sel=bank)
         self.banks[bank] = weights
 
@@ -59,7 +61,7 @@ async def two_banks_back_to_back(dut):
     dut._log.info(f"N={n} tile={P['tile']} latency={LAT}")
 
     cocotb.start_soon(Clock(dut.i_clk, 10, unit="ns").start())
-    for sig in (dut.i_w_load, dut.i_w_sel, dut.i_w_data, dut.i_a_advance, dut.i_a_sel, dut.i_a_data):
+    for sig in (dut.i_w_load, dut.i_w_sel, dut.i_w_data, dut.i_a_advance, dut.i_tile_advance, dut.i_a_sel, dut.i_a_data):
         sig.value = 0
     rng = random.Random(0x5A)
     drv = ArrayDriver(dut, n, acc_w)

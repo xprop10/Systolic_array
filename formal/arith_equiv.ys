@@ -1,9 +1,0 @@
-read_slang rtl/array_pkg.sv rtl/fa_n.sv rtl/mac_n.sv rtl/requant.sv formal/clkgate_ungated.sv formal/arith_equiv.sv --top arith_equiv
-prep -flatten -top arith_equiv
-# drop the requant columns the proof doesn't check
-opt_clean
-# mac is combinational; -seq 1 since yosys 0.7x won't take requant's flops in a plain proof
-sat -verify -seq 1 -prove ok_mac 1
-sat -verify -seq 1 -prove ok_carry 1
-# any start state, p_rq_lat (5) cycles fill the pipe, check the 6th
-sat -verify -seq 6 -prove-skip 5 -prove ok_rq 1

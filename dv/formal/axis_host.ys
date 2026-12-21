@@ -1,0 +1,9 @@
+read_slang rtl/array_pkg.sv rtl/control/axis_host.sv dv/formal/axis_host_formal.sv --top axis_host_formal
+prep -flatten -top axis_host_formal
+opt_clean
+sat -verify -seq 16 -set-init-zero -set-at 1 rstn 0 -prove ok 1
+design -reset
+read_slang rtl/array_pkg.sv rtl/control/axis_host.sv dv/formal/axis_host_formal.sv --top axis_roundtrip
+prep -flatten -top axis_roundtrip
+opt_clean
+sat -verify -seq 12 -set-init-zero -prove ok 1

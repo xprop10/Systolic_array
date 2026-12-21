@@ -1,6 +1,9 @@
 `default_nettype none
-// sim model of the ORFS latch icg, synth maps it with the platform's cells_clkgate.v
-module OPENROAD_CLKGATE (
+// sim model of the ORFS latch icg, VT and X only pick the synth cell
+module OPENROAD_CLKGATE #(
+    parameter string VT = "R",
+    parameter int X = 1
+) (
     input  logic CK,
     input  logic E,
     output logic GCK

@@ -1,0 +1,23 @@
+read_verilog -sv rtl/control/io_bridge.sv
+read_verilog -formal -sv dv/formal/io_bridge_formal.sv
+design -save src
+# ratios 1 to 4, 48 steps
+chparam -set K 1 io_bridge_formal
+prep -flatten -top io_bridge_formal
+clk2fflogic
+sat -verify -prove-asserts -set-init-zero -seq 48
+design -load src
+chparam -set K 2 io_bridge_formal
+prep -flatten -top io_bridge_formal
+clk2fflogic
+sat -verify -prove-asserts -set-init-zero -seq 48
+design -load src
+chparam -set K 3 io_bridge_formal
+prep -flatten -top io_bridge_formal
+clk2fflogic
+sat -verify -prove-asserts -set-init-zero -seq 48
+design -load src
+chparam -set K 4 io_bridge_formal
+prep -flatten -top io_bridge_formal
+clk2fflogic
+sat -verify -prove-asserts -set-init-zero -seq 48

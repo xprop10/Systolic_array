@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
 cocotb benches on Verilator.
-  sim/run.py                        every run in RUNS, three at a time, one summary line each
-  sim/run.py pe array_top           just these, output on the terminal
-  sim/run.py pe --waves             also dump build/sim/pe/dump.vcd
-  sim/run.py systolic_array -D ARRAY_TILE=8
-  sim/run.py --gl CELLS a.v b.v     test_array_top on gate-level netlists, CELLS = stdcell models dir
+  dv/sim/run.py                        every run in RUNS, three at a time, one summary line each
+  dv/sim/run.py pe array_top           just these, output on the terminal
+  dv/sim/run.py pe --waves             also dump build/sim/pe/dump.vcd
+  dv/sim/run.py systolic_array -D ARRAY_TILE=8
+  dv/sim/run.py --gl CELLS a.v b.v     test_array_top on gate-level netlists, CELLS = stdcell models dir
 """
 import argparse
 import subprocess
@@ -13,13 +13,18 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build" / "sim"
-CLKGATE, SRAM = ROOT / "sim" / "openroad_clkgate.sv", ROOT / "fakeram" / "asap7" / "sram_sp_64x64.v"
+CLKGATE = ROOT / "dv" / "sim" / "openroad_clkgate.sv"
+SRAM = [ROOT / "ip" / "fakeram" / "generated" / "sram_sp_64x64" / "sram_sp_64x64.v",
+        ROOT / "ip" / "fakeram" / "generated" / "sram_sp_128x64" / "sram_sp_128x64.v"]
 RUNS = {
+    "axis_host": ("axis_host", {}),
     "pe": ("pe", {}),
     "systolic_array": ("systolic_array", {}),
     "array_top": ("array_top", {}),
+    "array_top_io1": ("array_top", {"IO_DIV": 1}),
+    "array_top_io3": ("array_top", {"IO_DIV": 3}),
     "systolic_array_t1": ("systolic_array", {"ARRAY_TILE": 1}),
     "systolic_array_t2": ("systolic_array", {"ARRAY_TILE": 2}),
     "systolic_array_t16": ("systolic_array", {"ARRAY_TILE": 16}),
@@ -35,13 +40,16 @@ def rtl_files():
 def simulate(name, top, defines, sources, waves=False, build_jobs=4):
     """Build and run one bench; True when every test passed."""
     import cocotb_tools.runner as cr
-    sys.path[:0] = [str(ROOT / "sim" / "tb"), str(ROOT / "sim")]  # the runner hands sys.path to the bench
+    sys.path[:0] = [str(ROOT / "dv" / "sim" / "tb"), str(ROOT / "dv" / "sim")]  # the runner hands sys.path to the bench
     cr.MAX_PARALLEL_BUILD_JOBS = build_jobs
     build = BUILD / name
     (build / "results.xml").unlink(missing_ok=True)
     runner = cr.get_runner("verilator")
+    args = ["--timing", "--assert", "-Wno-fatal"]
+    if not waves and top in ("array_top", "systolic_array"):
+        args.extend(["--no-public-flat-rw", "--public-depth", "1"])
     runner.build(sources=sources, hdl_toplevel=top, defines=defines, build_dir=build, waves=waves,
-                 build_args=["--timing", "--assert", "-Wno-fatal"])
+                 build_args=args)
     runner.test(test_module=f"test_{top}", hdl_toplevel=top, build_dir=build, waves=waves,
                 extra_env={k: str(v) for k, v in defines.items()})
     tests, failed = cr.get_results(build / "results.xml")
@@ -67,7 +75,7 @@ def run_all():
             return subprocess.run([sys.executable, __file__, name], stdout=log, stderr=subprocess.STDOUT).returncode
 
     with ThreadPoolExecutor(PARALLEL) as pool:
-        ok = not any(pool.map(child, RUNS))
+        ok = not any(list(pool.map(child, RUNS)))
     for name in RUNS:
         print(f"  {name:20} {summary(name) or 'BUILD/RUN ERROR'}")
     print("RESULT: PASS" if ok else f"RESULT: FAIL (logs in {BUILD})")
@@ -84,12 +92,12 @@ def main():
 
     if a.gl:
         cells = sorted(f for f in Path(a.gl[0]).glob("*.v") if f.name != "dff.v")
-        # no lvt models ship: the rvt ones renamed, udps too (same function, lvt tiles use both)
+        # All threshold variants share the same functional model.
         lvt = BUILD / "gl" / "lvt_cells.v"
         lvt.parent.mkdir(parents=True, exist_ok=True)
         lvt.write_text("".join(f.read_text().replace("_ASAP7_75t_R", "_ASAP7_75t_L").replace("altos_", "altos_l_")
                                for f in cells))
-        sources = cells + [lvt] + [Path(n).resolve() for n in a.gl[1:]] + [SRAM]
+        sources = cells + [lvt] + [Path(n).resolve() for n in a.gl[1:]] + SRAM
         return simulate("gl", "array_top", {"FUNCTIONAL": 1}, sources, a.waves, build_jobs=2)
     if not a.runs:
         return run_all()
@@ -101,7 +109,7 @@ def main():
             p.error(f"unknown run {name}; runs: {' '.join(RUNS)}")
         top, defines = RUNS[name]
         build_name = name + "".join(f".{k}-{v}" for k, v in extra.items())
-        ok &= simulate(build_name, top, defines | extra, rtl_files() + [CLKGATE, SRAM], a.waves)
+        ok &= simulate(build_name, top, defines | extra, rtl_files() + [CLKGATE, *SRAM], a.waves)
     return ok
 
 

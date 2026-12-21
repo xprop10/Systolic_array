@@ -1,0 +1,6 @@
+read_slang rtl/array_pkg.sv rtl/requant/requant_pkg.sv dv/formal/rq_mul.sv --top rq_mul
+prep -flatten -top rq_mul
+sat -verify -prove ok_digits 1
+sat -verify -prove ok_rows 1
+sat -verify -prove ok_const 1
+sat -verify -prove ok_csa 1
