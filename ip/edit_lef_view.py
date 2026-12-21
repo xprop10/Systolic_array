@@ -6,9 +6,9 @@ from pathlib import Path
 
 # Edit these
 SCRIPT_DIR = Path(__file__).resolve().parent
-SOURCE_DIR = SCRIPT_DIR / "fakeram/source"        # read only
-LEF_PATH = SOURCE_DIR / "sram_sp_64x64.lef"
-OUT_DIR = SCRIPT_DIR / "lef_views"
+SOURCE_DIR = SCRIPT_DIR / "lef"        # read only
+LEF_PATH = SOURCE_DIR / "sram_sp_128x64__clk_n_rd_e.lef"
+OUT_DIR = SCRIPT_DIR.parent / "build/lef_views"
 # view name -> {pin or bus name: north | south | east | west}
 VIEWS = {
     "clk_n_rd_e": {"clk": "north", "rd_out": "east"}
