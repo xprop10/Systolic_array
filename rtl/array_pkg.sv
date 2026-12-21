@@ -10,7 +10,7 @@ localparam int p_N = 16;
 localparam int p_DW = 8;
 localparam int p_ACC_W = 2 * p_DW + $clog2(p_N);
 localparam int p_tile = `ARRAY_TILE;
-localparam int p_total_lat = 2 * p_N + 1;   // skew, array, deskew, + 1 for the column adder, + 1 for the a_sel lead
+localparam int p_total_lat = 2 * p_N + 1;   // Skew, array, deskew, column adder, and a_sel lead.
 localparam int p_booth_pp = (p_DW + 1) / 2;
 
 localparam int p_sram_w = 64;
@@ -43,7 +43,7 @@ typedef struct packed {
     logic signed [p_DW-1:0] zp;
 } rq_t;
 
-// a psum in carry-save form: its value is s + c (mod 2^p_ACC_W)
+// A partial sum in carry-save form: its value is s + c modulo 2^p_ACC_W.
 typedef struct packed {
     logic [p_ACC_W-1:0] c;
     logic [p_ACC_W-1:0] s;
@@ -64,7 +64,7 @@ typedef struct packed {
     rq_t rq;
 } job_t;
 
-// radix-4 booth digit of w, -2..2: negate, times one, times two
+// Radix-4 Booth digit for w (-2 through 2): negate, multiply by one, or multiply by two.
 typedef struct packed {
     logic neg;
     logic one;
@@ -85,14 +85,15 @@ function automatic booth_w_t booth(input logic signed [p_DW-1:0] w);
     return d;
 endfunction
 
-// a times the digit in p_DW+1 bits, ones' complement when negative (its +1 goes in the next row)
+// Multiply a by the digit in p_DW+1 bits. Negative values use one's complement; the +1 is
+// included in the next row.
 function automatic logic [p_DW:0] booth_row(input booth_t d, input logic signed [p_DW-1:0] a);
     logic [p_DW:0] m;
     m = ({(p_DW+1){d.one}} & {a[p_DW-1], a}) | ({(p_DW+1){d.two}} & {a, 1'b0});
     return d.neg ? ~m : m;
 endfunction
 
-// 3:2 carry-save adder on whole words: x + y + z = s + c (mod 2^p_ACC_W)
+// 3:2 carry-save adder on whole words: x + y + z = s + c modulo 2^p_ACC_W.
 function automatic psum_t csa(input logic [p_ACC_W-1:0] x, y, z);
     psum_t r;
     r.s = x ^ y ^ z;
@@ -100,8 +101,9 @@ function automatic psum_t csa(input logic [p_ACC_W-1:0] x, y, z);
     return r;
 endfunction
 
-// a * w's booth rows in place, no sign extension: row 0 ends ~s s s, the others 1 ~s, the last ones
-// up to the top. each row's +1 sits at the next one's bottom, the last row's is mac_n's
+// Form a*w Booth rows in place without sign extension. Row zero ends in ~s s s; later rows
+// begin with 1 ~s and extend with ones. Each row's +1 occupies the next row's low bit; the final
+// row's +1 is handled by mac_n.
 function automatic logic [p_booth_pp-1:0][p_ACC_W-1:0] booth_rows(input logic signed [p_DW-1:0] a, input booth_w_t d);
     logic [p_booth_pp-1:0][p_ACC_W-1:0] row;
     logic [p_DW:0] r;

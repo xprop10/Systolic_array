@@ -1,7 +1,7 @@
-/// accelerator top apb4 csr, queue, scheduler, buffers, requant
-// jobs name w, a and result so double buffering configured in sw
-// array > host for buffers
-// i_clk: data path and host port, i_clk_io: csrs, one divider
+/// Accelerator top level: APB4 CSRs, job queue, scheduler, buffers, and requantizer.
+// Jobs select weight, activation, and result buffers, allowing software to configure double buffering.
+// The array has priority over host accesses to the buffers.
+// i_clk clocks the data path and host port; i_clk_io clocks the CSRs. Both clocks come from one divider.
 `default_nettype none
 module array_top import array_pkg::*; (
     input logic i_clk,
@@ -30,7 +30,11 @@ localparam int ACC_W = p_ACC_W;
 localparam int NB = p_nbufs;
 localparam int RW = p_row_addr_w;
 localparam int RQ_LAT = p_rq_lat;
+`ifdef ARRAY_NO_CAPTURE
+localparam int ARRAY_CAPTURE = 0;
+`else
 localparam int ARRAY_CAPTURE = 1;
+`endif
 localparam int ARRAY_LAT = p_total_lat + ARRAY_CAPTURE;
 
 logic rstn, rstn_io;
@@ -81,7 +85,7 @@ assign job.rq.mult = hwif_out.rq.mult.value;
 assign job.rq.shift = hwif_out.rq.shift.value;
 assign job.rq.zp = hwif_out.rq.zp.value;
 
-// scheduler
+// Job scheduler
 logic overflow, full, busy, done;
 logic [p_q_count_w-1:0] q_count;
 logic [7:0] jobs_done;
@@ -90,7 +94,7 @@ logic [NB-1:0] r_pending;
 logic [NB-1:0] ld_sel, ld_oh, is_sel, r_sel, a_sel_oh;
 logic [RW-1:0] ld_row, is_row, r_row;
 logic [1:0] w_load;
-logic w_sel, a_advance, tile_advance, a_sel, res_capture;
+logic w_sel, a_advance, tile_advance, a_sel, rq_start;
 rq_t rq;
 
 array_scheduler #(.RQ_LAT(RQ_LAT), .ARRAY_LAT(ARRAY_LAT)) u_scheduler (
@@ -119,7 +123,7 @@ array_scheduler #(.RQ_LAT(RQ_LAT), .ARRAY_LAT(ARRAY_LAT)) u_scheduler (
     .o_tile_advance(tile_advance),
     .o_a_sel(a_sel),
     .o_a_sel_oh(a_sel_oh),
-    .o_res_capture(res_capture),
+    .o_rq_start(rq_start),
     .o_rq(rq)
 );
 
@@ -162,7 +166,7 @@ assign hwif_in.events.overflow.hwset = ev_io[2];
 assign o_irq = hwif_out.ctrl.irq_en.value
     & (hwif_out.events.done.value | hwif_out.events.addr_err.value | hwif_out.events.overflow.value);
 
-// host port
+// AXI Stream host port
 logic [NB-1:0] arr_use;
 logic [NB-1:0][p_row_w-1:0] rdata;
 logic [NB-1:0] h_wr_sel, h_rd_sel;
@@ -186,19 +190,20 @@ axis_host u_host (
     .o_wr_pend(hw_pend)
 );
 
-// requantisation; the scheduler writes each row back RQ_LAT cycles after res_capture
+// Requantization. The scheduler writes each row back N + RQ_LAT cycles after rq_start.
 logic [N*ACC_W-1:0] c_data;
 logic [p_row_w-1:0] res;
 
 requant u_requant (
     .i_clk(i_clk),
-    .i_valid(res_capture),
+    .i_rstn(rstn),
+    .i_valid(rq_start),
     .i_acc(c_data),
     .i_rq(rq),
     .o_res(res)
 );
 
-// buffers: one request per buffer per cycle, clocked only then
+// Each buffer accepts at most one request per cycle and is clocked only when selected.
 for (genvar b = 0; b < NB; b++) begin : g_buf
     logic use_ld, use_is, use_r, use_hw, use_hr, ce, clk_b;
     logic [RW-1:0] addr;
@@ -211,7 +216,7 @@ for (genvar b = 0; b < NB; b++) begin : g_buf
     assign arr_use[b] = use_ld | use_is | use_r;
     assign ce = arr_use[b] | use_hw | use_hr;
 
-    // Arbitration guarantees one hot grants
+    // Arbitration guarantees one-hot grants.
     assign addr = ({RW{use_ld}} & ld_row) | ({RW{use_is}} & is_row)
                 | ({RW{use_r}} & r_row) | ({RW{use_hw}} & h_wr_row)
                 | ({RW{use_hr}} & h_rd_row);
@@ -257,7 +262,7 @@ for (genvar b = 0; b < NB; b++) begin : g_buf
 `endif
 end
 
-// the weights into the array
+// Select weight and activation rows for the array.
 logic [p_row_w-1:0] w_data, a_data;
 always_comb begin
     w_data = '0;
@@ -268,8 +273,8 @@ always_comb begin
     end
 end
 
-// array
-systolic_array #(.CAPTURE(ARRAY_CAPTURE)) u_array (
+// Systolic array
+systolic_array #(.CAPTURE(ARRAY_CAPTURE), .RAW_COLUMNS(1)) u_array (
     .i_clk(i_clk),
     .i_w_load(w_load),
     .i_w_sel(w_sel),

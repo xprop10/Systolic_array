@@ -1,5 +1,5 @@
-// DEPTH-stage shift register, a wire when DEPTH == 0. Stage k runs on i_clk[k]: the caller hands
-// each stage a clock gate sized for it (systolic_array), all on one enable
+// DEPTH-stage shift register, or a wire when DEPTH is zero. Stage k uses i_clk[k].
+// The caller supplies a suitably sized clock gate for each stage, driven by one enable.
 `default_nettype none
 module delay_line #(
     parameter int W = 8,
@@ -16,18 +16,15 @@ if (DEPTH == 0) begin : g_wire
     assign unused_clk = |i_clk;
     assign o_q = i_d;
 end else begin : g_regs
-    // a register per stage, not an array: yosys would read stages on different clocks as a memory
+    // Use a separate register per stage. Yosys can infer a memory if differently clocked stages
+    // are written as an array of registers.
     logic [DEPTH:0][W-1:0] q;
     assign q[0] = i_d;
     for (genvar k = 0; k < DEPTH; k++) begin : g_stage
         logic [W-1:0] r;
-`ifdef DELAY_QN
-        // Pair inverting stages. An odd-length chain starts with one normal stage.
-        // Each pair passes the original value after two enabled clock edges.
+        // Pair inverting stages. An odd-length chain starts with one non-inverting stage.
+        // Each pair preserves the input value after two enabled clock edges.
         localparam bit INVERT = k != 0 || DEPTH % 2 == 0;
-`else
-        localparam bit INVERT = 1'b0;
-`endif
         always_ff @(posedge i_clk[k]) begin
             r <= INVERT ? ~q[k] : q[k];
         end

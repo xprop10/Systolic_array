@@ -1,4 +1,4 @@
-// requant multiply: booth rows of mult, summed carry-save
+// Requantization multiplier: Booth rows of mult, summed in carry-save form.
 `default_nettype none
 package requant_pkg;
 
@@ -28,7 +28,7 @@ function automatic digits_t digits(input logic [p_rq_mult_w-1:0] m);
     return d;
 endfunction
 
-// a * digit k, no sign extension: row 0 ends s s ~s, the rest ~s 1
+// a times digit k without sign extension: row zero ends s s ~s; later rows end ~s 1.
 function automatic logic [XW-1:0] row(input int k, input logic signed [p_ACC_W-1:0] a, input booth_t d);
     logic [XW-1:0] r;
     logic [MW-1:0] m;
@@ -44,7 +44,7 @@ function automatic logic [XW-1:0] row(input int k, input logic signed [p_ACC_W-1
     return r << (2*k);
 endfunction
 
-// each negative row's +1 at the next one's bottom
+// Add each negative row's +1 at the bottom of the next row.
 function automatic rows_t rows(input logic signed [p_ACC_W-1:0] a, input digits_t d);
     rows_t r;
     for (int k = 0; k < ND; k++) begin

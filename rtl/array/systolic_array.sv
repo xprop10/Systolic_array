@@ -1,7 +1,8 @@
 `default_nettype none
 module systolic_array import array_pkg::*; #(
-    // 1: capture stage before the column adder, latency p_total_lat + 1. 0: direct
-    parameter int CAPTURE = 0
+    // 1: capture stage before the column adder; latency is p_total_lat + 1. 0: direct path.
+    parameter int CAPTURE = 0,
+    parameter bit RAW_COLUMNS = 0
 ) (
     input logic i_clk,
     input logic [1:0] i_w_load,
@@ -20,19 +21,19 @@ localparam int NT = p_N / p_tile;
 localparam int DW = p_DW;
 localparam int ACC_W = p_ACC_W;
 
-// LVT clock gates, split by load: one ICG can't drive ~4000 advance pins
-// (ICGx1 max cap 46 fF, about 100 flops). Same enable, so logically one clock
+// Split LVT clock gates by load: one ICG cannot drive about 4,000 advance pins
+// (ICGx1 maximum capacitance is 46 fF, or about 100 flops). The gates share an enable.
 logic [NT-1:0] clk_w0, clk_w1, clk_adv_tile;
 logic [N-1:0] clk_skew [NT];   // [tile row][skew stage]
 logic [N-1:0] clk_dsk [NT];    // [tile col][deskew stage]
 
 for (genvar t = 0; t < NT; t++) begin : g_cg_t
-    // T tile clock pins, ~3 fF each
+    // T tile clock pins, about 3 fF each.
     OPENROAD_CLKGATE #(.VT("L"), .X(3)) u_cg_w0 (.CK(i_clk), .E(i_w_load[0]), .GCK(clk_w0[t]));
     OPENROAD_CLKGATE #(.VT("L"), .X(3)) u_cg_w1 (.CK(i_clk), .E(i_w_load[1]), .GCK(clk_w1[t]));
     OPENROAD_CLKGATE #(.VT("L"), .X(3)) u_cg_adv (.CK(i_clk), .E(i_tile_advance), .GCK(clk_adv_tile[t]));
 
-    // at most T * (DW + 1) flops
+    // At most T * (DW + 1) flops.
     for (genvar k = 0; k < N; k++) begin : g_skew
         if (k < T * (t + 1)) begin : g_on
             OPENROAD_CLKGATE #(.VT("L"), .X(4)) u_cg (.CK(i_clk), .E(i_a_advance), .GCK(clk_skew[t][k]));
@@ -41,9 +42,9 @@ for (genvar t = 0; t < NT; t++) begin : g_cg_t
         end
     end
 
-    // at most T * ACC_W flops
+    // At most T * ACC_W flops.
     for (genvar k = 0; k < N; k++) begin : g_dsk
-        if (k < N - T * t) begin : g_on
+        if (!RAW_COLUMNS && k < N - T * t) begin : g_on
             OPENROAD_CLKGATE #(.VT("L"), .X(8)) u_cg (.CK(i_clk), .E(i_a_advance), .GCK(clk_dsk[t][k]));
         end else begin : g_off
             assign clk_dsk[t][k] = 1'b0;
@@ -51,7 +52,7 @@ for (genvar t = 0; t < NT; t++) begin : g_cg_t
     end
 end
 
-// row r enters r advances late; a_sel leads a by one
+// Row r enters r advances late; a_sel leads a by one cycle.
 logic [N*DW-1:0] a_skewed;
 logic [N-1:0] sel_skewed;
 
@@ -60,13 +61,14 @@ for (genvar r = 0; r < N; r++) begin : g_skew
     logic [N-1:0] clk_row;
     logic unused_clk_row;
     assign clk_row = clk_skew[TR];
-    assign unused_clk_row = |clk_row;   // stages past this row's depth
+    assign unused_clk_row = |clk_row;   // Stages beyond this row's depth.
 
-    delay_line #(.W(1), .DEPTH(r)) u_sel_dly (
-        .i_clk(clk_row[(r > 0 ? r : 1)-1:0]),
-        .i_d(i_a_sel),
-        .o_q(sel_skewed[r])
-    );
+    // All rows see the same select stream. Tap one stage per row.
+    if (r == 0) begin : g_first
+        assign sel_skewed[r] = i_a_sel;
+    end else begin : g_sel
+        always_ff @(posedge clk_row[r-1]) sel_skewed[r] <= sel_skewed[r-1];
+    end
     delay_line #(.W(DW), .DEPTH(r + 1)) u_a_dly (
         .i_clk(clk_row[r:0]),
         .i_d(i_a_data[r*DW +: DW]),
@@ -127,37 +129,45 @@ for (genvar tc = 0; tc < NT; tc++) begin : g_bottom
     assign c_bottom[tc*T +: T] = p_out[NT-1][tc];
 end
 
-// column c: s + c, then N-c deskew stages so a row's results line up
-// CAPTURE = 0: adder feeds the first flop directly. Low bits risk hold, high bits setup
-// CAPTURE = 1: negedge capture (half cycle for hold and wire), then posedge, then the adder
+// Column c sums s + c, then uses N-c deskew stages to align each row's results.
+// CAPTURE=0: the adder directly feeds the first flop; low bits risk hold and high bits risk setup.
+// CAPTURE=1: capture on the falling edge, then the rising edge, then add. The first path has
+// half a cycle for hold and wire delay.
 for (genvar c = 0; c < N; c++) begin : g_deskew
     localparam int TC = c / T;
     logic [N-1:0] clk_col;
     logic unused_clk_col;
     logic [ACC_W-1:0] sum;
     assign clk_col = clk_dsk[TC];
-    assign unused_clk_col = |clk_col;   // stages past this column's depth
+    assign unused_clk_col = |clk_col;   // Stages beyond this column's depth.
 
     if (CAPTURE != 0) begin : g_cap
         logic clk_cap;
         psum_link_t cap_n, cap_p;
         OPENROAD_CLKGATE #(.VT("L"), .X(8)) u_cg (.CK(i_clk), .E(i_a_advance), .GCK(clk_cap));
         always_ff @(negedge clk_cap) begin
-            cap_n <= c_bottom[c];
+            // Pair QN outputs across both capture edges.
+            cap_n <= ~c_bottom[c];
         end
         always_ff @(posedge clk_cap) begin
-            cap_p <= cap_n;
+            cap_p <= ~cap_n;
         end
         assign sum = cap_p.s + {cap_p.c, 2'b00};
     end else begin : g_direct
         assign sum = c_bottom[c].s + {c_bottom[c].c, 2'b00};
     end
 
-    delay_line #(.W(ACC_W), .DEPTH(N - c)) u_dly (
-        .i_clk(clk_col[N-c-1:0]),
-        .i_d(sum),
-        .o_q(o_c_data[c*ACC_W +: ACC_W])
-    );
+    // Standalone array users request aligned accumulators. The accelerator consumes each sum
+    // immediately and aligns only the quantized bytes.
+    if (RAW_COLUMNS) begin : g_raw
+        assign o_c_data[c*ACC_W +: ACC_W] = sum;
+    end else begin : g_aligned
+        delay_line #(.W(ACC_W), .DEPTH(N - c)) u_dly (
+            .i_clk(clk_col[N-c-1:0]),
+            .i_d(sum),
+            .o_q(o_c_data[c*ACC_W +: ACC_W])
+        );
+    end
 end
 
 if (N % T != 0) begin : g_bad_tile

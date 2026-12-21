@@ -13,3 +13,7 @@ lint_off -rule UNUSEDSIGNAL -file "*rtl/array/systolic_array.sv" -match "*sel_ou
 lint_off -rule UNUSEDSIGNAL -file "*rtl/array/systolic_array.sv" -match "*w_out*"
 // shared with dv/sim/helpers/params.py, not every param is used by every top
 lint_off -rule UNUSEDPARAM -file "*rtl/array_pkg.sv"
+// Select taps have independent clocks on disjoint bits.
+split_var -module "systolic_array" -var "sel_skewed"
+// Preserve the frozen PE source bytes.
+lint_off -rule EOFNEWLINE -file "*rtl/pe/mac_n.sv"

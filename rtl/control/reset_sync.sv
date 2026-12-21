@@ -1,4 +1,4 @@
-// asynchronous assert, synchronous release
+// Asynchronous assertion and synchronous release.
 `default_nettype none
 module reset_sync #(
     parameter int STAGES = 2

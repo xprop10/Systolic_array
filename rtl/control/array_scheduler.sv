@@ -1,12 +1,12 @@
 `default_nettype none
-// Job queue with 3 in-order stages that overlap consecutive jobs
-//   load    N weight rows into the free bank (reuse_w keeps the current one)
+// Job queue with three in-order stages that overlap consecutive jobs:
+//   load    N weight rows into the free bank (reuse_w keeps the current weights)
 //   issue   M activation rows, one per cycle, tagged with the job's bank
 //   retire  write result rows to r_buf, RQ_LAT cycles after they leave the array
-// Jobs wait on buffers still being written; new weights wait for the bank to drain
+// Jobs wait for buffers with pending writes; new weights wait for the bank to drain.
 module array_scheduler import array_pkg::*; #(
     parameter int RQ_LAT = p_rq_lat,
-    // advances from skew line entry to deskew line exit
+    // Latency from skew-line entry to deskew-line exit.
     parameter int ARRAY_LAT = p_total_lat
 )(
     input logic i_clk,
@@ -34,7 +34,7 @@ module array_scheduler import array_pkg::*; #(
     output logic o_tile_advance,
     output logic o_a_sel,
     output logic [p_nbufs-1:0] o_a_sel_oh,
-    output logic o_res_capture,
+    output logic o_rq_start,
     output rq_t o_rq
 );
 
@@ -47,7 +47,7 @@ localparam int BW = p_buf_w;
 localparam int RW = p_row_addr_w;
 localparam int KW = $clog2(p_N);
 
-// queue; pointers carry a wrap bit
+// Queue pointers include a wrap bit.
 job_t q [D];
 logic q_bank [D];
 logic [PW-1:0] wp, lp, ip, rp;
@@ -57,12 +57,12 @@ logic [1:0] bank_busy;
 logic [AW-1:0] rt_i;
 logic rt_last;
 
-// write-back delay line
+// Write-back delay line.
 logic [RQ_LAT-1:0] wb_we, wb_last;
 logic [RQ_LAT-1:0][BW-1:0] wb_buf;
 logic [RQ_LAT-1:0][RW-1:0] wb_row;
 
-// is buffer b awaiting write-back, or a result of an entry in older?
+// Is buffer b awaiting write-back, or reserved by an older queue entry?
 function automatic logic wb_pending(input logic [BW-1:0] b);
     logic hit;
     hit = 1'b0;
@@ -85,7 +85,7 @@ function automatic logic older_pending(input logic [D-1:0] older, input logic [B
     return hit;
 endfunction
 
-// full is registered to keep pointer math off the APB overflow path
+// Register full to keep pointer arithmetic off the APB overflow path.
 assign accept = i_push && !full;
 always_ff @(posedge i_clk) begin
     if (!i_rstn || rt_last) begin
@@ -112,15 +112,18 @@ for (genvar e = 0; e < D; e++) begin : g_q
     assign q[e] = entry;
 end
 
-// for the host port; includes a same-cycle push
+// Host-port hazard tracking, including a push accepted in this cycle.
 always_ff @(posedge i_clk) begin
     for (int b = 0; b < p_nbufs; b++) begin
         o_r_pending[b] <= i_rstn && (older_pending(live, BW'(b)) || (accept && i_job.r_buf == BW'(b)));
     end
 end
 
-// load
+// Weight-load stage.
+// Keep the mux select stable through the final weight edge. A separate one-hot request
+// clears on that read, removing ld_active from the SRAM clock-gate enables.
 logic ld_active, ld_last_q, ld_bank, cur_bank;
+logic [p_nbufs-1:0] ld_req;
 logic [p_nbufs-1:0] ld_oh;
 logic [p_slot_w-1:0] ld_slot;
 logic [KW-1:0] ld_k;
@@ -133,10 +136,10 @@ assign ld_reuse = ld_ready && q[ld_i].reuse_w;
 assign ld_start = ld_ready && !q[ld_i].reuse_w && !bank_busy[~cur_bank]
     && !older_pending(older_lp, q[ld_i].w_buf)
     && !i_hw_pend[q[ld_i].w_buf];
-assign o_ld_sel = ld_active ? ld_oh & ~o_is_sel : '0;
+assign o_ld_sel = ld_req & ~o_is_sel;
 assign ld_go = |o_ld_sel;
 assign o_ld_oh = ld_oh;
-// weights shift down, so load row N-1 first
+// Weights shift down, so load row N-1 first.
 assign o_ld_row = {ld_slot, (KW'(N - 1) - ld_k)};
 assign o_w_sel = ld_bank;
 
@@ -148,22 +151,25 @@ always_ff @(posedge i_clk) begin
         ld_bank <= 1'b0;
         cur_bank <= 1'b0;
         ld_oh <= '0;
+        ld_req <= '0;
         ld_slot <= '0;
         ld_k <= '0;
     end else begin
-        // weight gate enables straight from flops
+        // Drive weight clock-gate enables directly from registers.
         o_w_load <= {ld_go && ld_bank, ld_go && !ld_bank};
         ld_last_q <= ld_go && ld_k == KW'(N - 1);
         if (ld_start) begin
             ld_active <= 1'b1;
             ld_bank <= ~cur_bank;
             ld_oh <= p_nbufs'(1) << q[ld_i].w_buf;
+            ld_req <= p_nbufs'(1) << q[ld_i].w_buf;
             ld_slot <= q[ld_i].w_slot;
             ld_k <= '0;
         end else if (ld_go) begin
             ld_k <= ld_k + 1'b1;
             if (ld_k == KW'(N - 1)) begin
                 ld_active <= 1'b0;
+                ld_req <= '0;
             end
         end
         if (ld_last_q) begin
@@ -178,7 +184,7 @@ always_ff @(posedge i_clk) begin
     end
 end
 
-// issue
+// Activation-issue stage.
 logic is_active, is_bank;
 logic [RW-1:0] is_row, is_rows_m1;
 logic [AW-1:0] is_i;
@@ -220,26 +226,44 @@ always_ff @(posedge i_clk) begin
     end
 end
 
-// retire; vline[k]: row at depth k+1 is valid
+// Retirement stage. vline[k] marks a valid row at depth k+1.
 logic [LAT-1:0] vline;
 logic [RW-1:0] rt_row;
 logic adv_q, adv_n;
 (* keep = "true" *) logic tile_idle_q;
 
-// precompute a_valid_q || |vline so the clock gate enable comes from a flop
+// Precompute a_valid_q || |vline so the clock-gate enable comes from a register.
 assign adv_n = is_active || (o_a_advance ? (a_valid_q || (|vline[LAT-2:0])) : (|vline));
 assign o_a_advance = adv_q;
 
-// separate flop: keeps the far tile gates off the skew/deskew enable tree
+// A separate register keeps the distant tile gates off the skew/deskew enable tree.
 always_ff @(posedge i_clk) begin
     tile_idle_q <= !i_rstn || !(is_active || a_valid_q || (|vline[LAT-2:0]));
 end
 assign o_tile_advance = !tile_idle_q;
-assign o_res_capture = vline[LAT-1];
+// Column zero reaches its adder N cycles before the deskew exit. Read metadata there,
+// but keep retirement and buffer-hazard tracking at LAT.
+logic retire;
+logic [AW-1:0] rq_index;
+logic [RW-1:0] rq_row;
+assign o_rq_start = vline[LAT-N-1];
+always_ff @(posedge i_clk) begin
+    if (!i_rstn) begin
+        rq_index <= '0;
+        rq_row <= '0;
+    end else if (o_rq_start) begin
+        if (rq_row == q[rq_index].rows_m1) begin
+            rq_index <= rq_index + 1'b1;
+            rq_row <= '0;
+        end else rq_row <= rq_row + 1'b1;
+    end
+end
+
+assign retire = vline[LAT-1];
 assign rt_i = AW'(rp);
-assign rt_last = o_res_capture && rt_row == q[rt_i].rows_m1;
-assign o_rq = q[rt_i].rq;
-// decode a cycle early so each SRAM sees only its own bit
+assign rt_last = retire && rt_row == q[rt_i].rows_m1;
+assign o_rq = q[rq_index].rq;
+// Decode one cycle early so each SRAM sees only its own select bit.
 always_ff @(posedge i_clk) begin
     o_r_sel <= i_rstn && wb_we[RQ_LAT-2] ? p_nbufs'(1) << wb_buf[RQ_LAT-2] : '0;
 end
@@ -259,13 +283,13 @@ always_ff @(posedge i_clk) begin
         if (o_a_advance) begin
             vline <= {vline[LAT-2:0], a_valid_q};
         end
-        wb_we[0] <= o_res_capture;
+        wb_we[0] <= retire;
         wb_last[0] <= rt_last;
         for (int k = 1; k < RQ_LAT; k++) begin
             wb_we[k] <= wb_we[k-1];
             wb_last[k] <= wb_last[k-1];
         end
-        if (o_res_capture) begin
+        if (retire) begin
             rt_row <= rt_last ? '0 : rt_row + 1'b1;
         end
         if (o_done) begin
@@ -275,7 +299,7 @@ always_ff @(posedge i_clk) begin
 end
 
 always_ff @(posedge i_clk) begin
-    if (o_res_capture) begin
+    if (retire) begin
         wb_buf[0] <= q[rt_i].r_buf;
         wb_row[0] <= rt_row;
     end
@@ -285,8 +309,8 @@ always_ff @(posedge i_clk) begin
     end
 end
 
-// Loads target the opposite bank, reuse only adds to cur_bank.
-// One cycle late is conservative: reuse of a retiring bank just waits.
+// Loads target the opposite bank; reuse keeps the current bank.
+// Updating one cycle late is conservative: reuse waits for a retiring bank.
 always_ff @(posedge i_clk) begin
     for (int b = 0; b < 2; b++) begin
         bank_busy[b] <= 1'b0;
@@ -315,7 +339,7 @@ always_ff @(posedge i_clk) begin
     end
 end
 
-// entries each stage has passed but not yet retired
+// Track queue entries that have passed each stage but have not retired.
 always_ff @(posedge i_clk) begin
     if (!i_rstn) begin
         live <= '0;
@@ -347,7 +371,7 @@ if (RQ_LAT < 2 || p_buf_rows != p_w_slots * p_N || p_row_addr_w != p_slot_w + KW
 end
 
 `ifndef SYNTHESIS
-// reference model: is b still written by a job older than upto?
+// Reference model: is buffer b still being written by a job older than upto?
 function automatic logic writes_pending(input logic [PW-1:0] upto, input logic [BW-1:0] b);
     logic hit;
     hit = 1'b0;
@@ -382,7 +406,9 @@ always_ff @(posedge i_clk) begin
         assert (PW'(wp - rp) <= PW'(D)) else $error("queue overfilled");
         assert (PW'(lp - rp) <= PW'(wp - rp)) else $error("load stage passed the push pointer");
         assert (PW'(ip - rp) <= PW'(lp - rp)) else $error("issue stage passed the load stage");
-        assert (!(o_res_capture && rp == ip)) else $error("a result left the array with no job issued");
+        assert (!(retire && rp == ip)) else $error("a result left the array with no job issued");
+        assert (ld_req == (ld_active ? ld_oh : '0));
+        assert (!(|vline) || o_a_advance);
         assert (o_tile_advance == o_a_advance);
         assert (full == (PW'(wp - rp) == PW'(D)));
         assert ($onehot0(o_is_sel) && (|o_is_sel) == is_active);

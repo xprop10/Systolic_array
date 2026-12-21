@@ -1,4 +1,4 @@
-// csr clock to compute clock, both off one divider: no synchronisers
+// Bridge the CSR and compute clocks. Both clocks come from one divider, so no synchronizers are needed.
 `default_nettype none
 module io_bridge #(
     parameter int NEV = 1
@@ -31,11 +31,11 @@ always_ff @(posedge i_clk) begin
     end
 end
 
-// first i_clk cycle after an i_clk_io edge
+// First i_clk cycle after an i_clk_io edge.
 assign first = tgl_io ^ tgl_q;
 assign o_push = i_push_io && first;
 
-// events held until the next i_clk_io edge takes them
+// Hold events until the next i_clk_io edge captures them.
 logic [NEV-1:0] pend;
 
 always_ff @(posedge i_clk) begin
