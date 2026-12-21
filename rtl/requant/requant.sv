@@ -45,14 +45,14 @@ always_ff @(posedge clk_meta3) begin
 end
 
 for (genvar g = 0; g < N / G; g++) begin : g_grp
-    // per-group config copies and shared clock gates
+    // per-group copies of config
     logic clk1, clk3, clk4, clk5;
     digits_t d1;
     logic [SW-1:0] shift3;
     logic signed [DW-1:0] zp4;
 
-    OPENROAD_CLKGATE #(.X(8)) u_cg1 (.CK(i_clk), .E(i_valid), .GCK(clk1));   // d1, acc1
-    OPENROAD_CLKGATE #(.X(8)) u_cg3 (.CK(i_clk), .E(v2), .GCK(clk3));        // shift3, x3
+    OPENROAD_CLKGATE #(.X(3)) u_cg1 (.CK(i_clk), .E(i_valid), .GCK(clk1));
+    OPENROAD_CLKGATE #(.X(1)) u_cg3 (.CK(i_clk), .E(v2), .GCK(clk3));
     OPENROAD_CLKGATE #(.X(3)) u_cg4 (.CK(i_clk), .E(v3), .GCK(clk4));
     OPENROAD_CLKGATE #(.X(2)) u_cg5 (.CK(i_clk), .E(v4), .GCK(clk5));
 
@@ -79,12 +79,14 @@ for (genvar g = 0; g < N / G; g++) begin : g_grp
         logic [TW+1:0] y2;
         logic unused_y2;
         logic [DW-1:0] res5;
-        logic clk_c2;
+        logic clk_c1, clk_c2, clk_c3;
 
-        OPENROAD_CLKGATE #(.X(8)) u_cg_c2 (.CK(i_clk), .E(v1), .GCK(clk_c2));    // p2
+        OPENROAD_CLKGATE #(.X(2)) u_cg_c1 (.CK(i_clk), .E(i_valid), .GCK(clk_c1));   // acc1
+        OPENROAD_CLKGATE #(.X(8)) u_cg_c2 (.CK(i_clk), .E(v1), .GCK(clk_c2));        // p2
+        OPENROAD_CLKGATE #(.X(4)) u_cg_c3 (.CK(i_clk), .E(v2), .GCK(clk_c3));        // x3
 
         // 1: capture
-        always_ff @(posedge clk1) begin
+        always_ff @(posedge clk_c1) begin
             acc1 <= i_acc[C*ACC_W +: ACC_W];
         end
 
@@ -103,7 +105,7 @@ for (genvar g = 0; g < N / G; g++) begin : g_grp
 `endif
 
         // 3: resolve carry-save
-        always_ff @(posedge clk3) begin
+        always_ff @(posedge clk_c3) begin
             x3 <= p2.s + p2.c;
         end
 
