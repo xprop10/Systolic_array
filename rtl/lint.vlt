@@ -6,9 +6,10 @@ lint_off -file "*fakeram/*"
 lint_off -rule SPECIFYIGN -file "*fakeram/*"
 // named after the ORFS cell
 lint_off -rule DECLFILENAME -file "*sim/openroad_clkgate.sv"
+lint_off -rule UNUSEDPARAM -file "*sim/openroad_clkgate.sv"
 // array edges: w out of the top row, a and sel out of the right column
-lint_off -rule UNUSEDSIGNAL -file "*rtl/systolic_array.sv" -match "*a_out*"
-lint_off -rule UNUSEDSIGNAL -file "*rtl/systolic_array.sv" -match "*sel_out*"
-lint_off -rule UNUSEDSIGNAL -file "*rtl/systolic_array.sv" -match "*w_out*"
-// shared with sim/helpers/params.py, not every param is used by every top
+lint_off -rule UNUSEDSIGNAL -file "*rtl/array/systolic_array.sv" -match "*a_out*"
+lint_off -rule UNUSEDSIGNAL -file "*rtl/array/systolic_array.sv" -match "*sel_out*"
+lint_off -rule UNUSEDSIGNAL -file "*rtl/array/systolic_array.sv" -match "*w_out*"
+// shared with dv/sim/helpers/params.py, not every param is used by every top
 lint_off -rule UNUSEDPARAM -file "*rtl/array_pkg.sv"
