@@ -1,0 +1,33 @@
+group,metric,value,unit,note
+clock,target period,800,ps,1250 MHz
+clock,shortest period met,777.16,ps,1287 MHz at the slow corner
+timing,setup worst slack,22.84,ps,"slow corner, 0 of 11308 endpoints failing"
+timing,hold worst slack,8.49,ps,"fast corner, 0 of 11308 endpoints failing"
+timing,hold worst slack at the slow corner,13.74,ps,
+timing,slew violations,0,,
+timing,capacitance violations,0,,
+size,die,214.866 x 180.360,um,38753 um2
+size,core,37102.5,um2,
+size,utilization,74.9,%,macros and cells
+size,standard cell area,6485.4,um2,"outside the tiles, tap cells included, fillers not"
+size,macros,24,,16 tiles and 8 SRAMs
+size,registers,6713,,outside the tiles
+size,cells in each tile,5441,,logic cells
+size,pins,310,,
+routing,wire length,289870,um,the tiles' own wires not counted
+routing,vias,453354,,the tiles' own vias not counted
+routing,router violations,0,,
+routing,antenna violations,0,,
+power,array logic at the fast corner,8.33,mW,tiles not included: their released model has no power data
+power,array logic at the slow corner,5.99,mW,tiles not included
+power,one tile at the fast corner,6.43,mW,from the tile's own run
+power,one tile at the slow corner,4.05,mW,from the tile's own run
+power,array and 16 tiles at the fast corner,111.2,mW,sum of the rows above
+power,array and 16 tiles at the slow corner,70.8,mW,sum of the rows above
+power,static IR drop,4.3,%,"too low: tile current not included. 40 um bump pitch"
+checks,logic equivalence to synthesis,identical,,
+checks,gate-level simulation,18 of 18,tests,"stalled_write_head runs in zero time on gates, so 17 test something"
+checks,KLayout DRC markers,21297,,"260 of 265 rules, 5 not checked"
+checks,KLayout DRC waived,16861,,M8 and M9 width and spacing
+checks,KLayout DRC open,4436,,"M4/M5 4164, tile M4 168, power grid 104"
+checks,LVS,not run,,the SRAMs have no layout

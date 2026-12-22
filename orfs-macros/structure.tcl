@@ -1,61 +1,113 @@
-set block [ord::get_db_block]
-set dbu [$block getDbUnitsPerMicron]
-foreach v {area cells flops fan dup gate} { unset -nocomplain $v; set $v [dict create] }
+# what the netlist is made of: area by block, cells, registers, fanout, redundant flops
+#   pd -d array_top -v RUN tcl final orfs-macros/structure.tcl
 
-proc clean {s} {
-    regsub {\$_.*$} [string map {\\ ""} $s] "" s
-    regsub -all {\[\d+\]} $s {[*]} s
-    return $s
+# register name without yosys's suffix, bit indices folded
+proc clean {name} {
+  regsub {\$_.*$} [string map {\\ ""} $name] "" name
+  regsub -all {\[\d+\]} $name {[*]} name
+  return $name
 }
-proc net {inst pin} {
-    set t [$inst findITerm $pin]
-    if {$t eq "NULL" || [$t getNet] eq "NULL"} { return "" }
-    return [[$t getNet] getName]
+
+# net on a pin, "" for none
+proc pin_net {inst pin} {
+  set iterm [$inst findITerm $pin]
+  if {$iterm eq "NULL" || [$iterm getNet] eq "NULL"} { return "" }
+  return [[$iterm getNet] getName]
+}
+
+proc is_icg {inst} { return [string match ICG* [[$inst getMaster] getName]] }
+
+# top-level block an instance is in
+proc block_of {inst} {
+  set top [lindex [split [string map {\\ ""} [$inst getName]] "/."] 0]
+  return [expr {[string match u_* $top] ? $top : "other"}]
+}
+
+proc area_by_block {insts} {
+  set dbu [[ord::get_db_block] getDbUnitsPerMicron]
+  set area [dict create]
+  foreach inst $insts {
+    set master [$inst getMaster]
+    set block [block_of $inst]
+    set um2 [expr {double([$master getWidth]) * [$master getHeight] / ($dbu * $dbu)}]
+    dict set area $block [expr {([dict exists $area $block] ? [dict get $area $block] : 0) + $um2}]
+  }
+  return $area
+}
+
+proc cell_counts {insts} {
+  set cells [dict create]
+  foreach inst $insts { dict incr cells [[$inst getMaster] getName] }
+  return $cells
+}
+
+proc registers_of {insts} {
+  return [lmap inst $insts {
+    if {![[$inst getMaster] isSequential] || [is_icg $inst]} continue
+    set inst
+  }]
+}
+
+proc register_counts {regs} {
+  set flops [dict create]
+  foreach inst $regs { dict incr flops [clean [$inst getName]] }
+  return $flops
+}
+
+# pins on each net, less its driver
+proc net_fanout {} {
+  set fan [dict create]
+  foreach net [[ord::get_db_block] getNets] {
+    if {[$net getSigType] in {POWER GROUND}} continue
+    dict set fan [$net getName] [expr {[llength [$net getITerms]] - 1}]
+  }
+  return $fan
 }
 
 # gated clock -> enable
-foreach i [$block getInsts] {
-    if {[string match ICG* [[$i getMaster] getName]]} { dict set gate [net $i GCLK] [net $i ENA] }
+proc gate_enables {insts} {
+  set enable [dict create]
+  foreach inst $insts {
+    if {[is_icg $inst]} { dict set enable [pin_net $inst GCLK] [pin_net $inst ENA] }
+  }
+  return $enable
 }
 
-foreach i [$block getInsts] {
-    set m [$i getMaster]
-    set cell [$m getName]
-    set top [lindex [split [string map {\\ ""} [$i getName]] "/."] 0]
-    if {![string match u_* $top]} { set top other }
-    set a [expr {double([$m getWidth]) * [$m getHeight] / ($dbu * $dbu)}]
-    dict set area $top [expr {([dict exists $area $top] ? [dict get $area $top] : 0) + $a}]
-    dict incr cells $cell
-    if {[$m isSequential] && ![string match ICG* $cell]} {
-        dict incr flops [clean [$i getName]]
-        set d [net $i D]
-        set ck [net $i CLK]
-        if {[dict exists $gate $ck]} { set ck "EN:[dict get $gate $ck]" }
-        if {$d ne ""} { dict lappend dup "$d $ck" [clean [$i getName]] }
-    }
-}
-
-foreach n [$block getNets] {
-    if {[$n getSigType] in {POWER GROUND}} continue
-    dict set fan [$n getName] [expr {[llength [$n getITerms]] - 1}]
-}
-
-proc top {title d {n 15}} {
-    puts "\n== $title"
-    set i 0
-    foreach {k v} [lsort -stride 2 -index 1 -real -decreasing $d] {
-        puts [format "  %10.0f  %s" $v $k]
-        if {[incr i] == $n} break
-    }
-}
-
-set extra [dict create]
-dict for {k names} $dup {
+# register -> copies with the same d and the same clock or enable
+proc redundant_flops {insts regs} {
+  set enable [gate_enables $insts]
+  set same [dict create]
+  foreach inst $regs {
+    set d [pin_net $inst D]
+    set clock [pin_net $inst CLK]
+    if {[dict exists $enable $clock]} { set clock "EN:[dict get $enable $clock]" }
+    if {$d ne ""} { dict lappend same "$d $clock" [clean [$inst getName]] }
+  }
+  set extra [dict create]
+  foreach names [dict values $same] {
     if {[llength $names] > 1} { dict incr extra [lindex $names 0] [expr {[llength $names] - 1}] }
+  }
+  return $extra
 }
 
-top "Area by block (um2)" $area
-top "Cell types (count)" $cells
-top "Registers (flop count)" $flops
-top "High fanout nets (pins)" $fan
-top "Redundant flops: same D, same clock or enable" $extra
+# the n largest entries
+proc top {title counts {n 15}} {
+  puts "\n== $title"
+  set shown 0
+  foreach {name value} [lsort -stride 2 -index 1 -real -decreasing $counts] {
+    puts [format "  %10.0f  %s" $value $name]
+    if {[incr shown] == $n} break
+  }
+}
+
+proc structure {} {
+  set insts [[ord::get_db_block] getInsts]
+  set regs [registers_of $insts]
+  top "Area by block (um2)" [area_by_block $insts]
+  top "Cell types (count)" [cell_counts $insts]
+  top "Registers (flop count)" [register_counts $regs]
+  top "High fanout nets (pins)" [net_fanout]
+  top "Redundant flops: same D, same clock or enable" [redundant_flops $insts $regs]
+}
+
+structure

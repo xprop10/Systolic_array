@@ -1,0 +1,207 @@
+log,date,hpwl_um,place_worst_slack_s,setup_endpoints_failing,hold_endpoints_failing,hold_buffers,tests,proof,elapsed,error,last_line
+auto_centered.log,2026-12-21 09:45,,,,,,,,0:06.21,make: *** [Makefile:506: /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/auto_centered/2_4_floorplan_pdn.odb] Error 2,make: *** [Makefile:506: /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/auto_centered/2_4_floorplan_pdn.odb] Error 2
+auto_centered_check.log,2026-12-21 09:45,,,,,,,,0:06.21,,Elapsed time: 0:06.21[h:]min:sec. CPU time: user 12.00 sys 0.87 (207%). Peak memory: 563600KB.
+auto_centered_place.log,2026-12-21 09:49,357016.8,-1.01454484e-10,225,45,45,,,0:49.75,,cp /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/auto_centered/3_5_place_dp.odb /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/auto_cen
+auto_grid_check.log,2026-12-21 09:39,,,,,,,,0:10.05,,Elapsed time: 0:10.05[h:]min:sec. CPU time: user 17.24 sys 1.13 (182%). Peak memory: 564072KB.
+buffer-audit.log,2026-12-20 22:39,,,,,,TESTS=6 PASS=6 FAIL=0,,,,- :0: Verilog $finish
+compact_inv_formal.log,2026-12-21 15:22,,,,,,,proof finished - no model found: SUCCESS!,,,Solving problem with 55714 variables and 148360 clauses..
+compact_inv_sim.log,2026-12-21 15:23,,,,,,TESTS=14 PASS=14 FAIL=0,,,,- :0: Verilog $finish
+compact_mac_inv98-finish.log,2026-12-21 15:27,11380.9,2.1896235e-11,,1,1,,,0:01.21,,Total                              341     1107     3.18     1060
+compact_mac_inv98-synth.log,2026-12-21 15:21,,,,,,,,0:04.16,,1_synth                .sdc                                       9c279de397
+compact_mac_inv98_h8-finish.log,2026-12-21 15:32,,,,182,183,,,0:01.17,,Total                              370     1198     3.17     1066
+compact_mac_inv98_nobuf-finish.log,2026-12-21 15:27,11341.3,6.380019e-11,,9,9,,,0:00.98,,Total                              327     1041     3.10     1058
+compact_mac_inv98_nobuf_h8-finish.log,2026-12-21 15:32,,,,212,216,,,0:01.16,,Total                              371     1189     3.12     1223
+f/arith.log,2026-12-22 15:09,,,,,,,,,,Solving problem with 61183 variables and 159560 clauses..
+f/axis_host.log,2026-12-22 15:10,,,,,,,proof finished - no model found: SUCCESS!,,,"Time spent: 99% 5x sat (59 sec), 0% 30x opt_clean (0 sec), ..."
+f/io_bridge.log,2026-12-22 15:09,,,,,,,proof finished - no model found: SUCCESS!,,,"Time spent: 90% 4x sat (0 sec), 1% 19x opt_clean (0 sec), ..."
+f/rq_mul.log,2026-12-22 15:10,,,,,,,proof finished - no model found: SUCCESS!,,,"Time spent: 99% 4x sat (36 sec), 0% 5x opt_clean (0 sec), ..."
+f/test.log,2026-12-22 15:10,,,,,,TESTS=1 PASS=1 FAIL=0,,,,RESULT: PASS
+formal.log,2026-12-22 12:33,,,,,,,proof finished - no model found: SUCCESS!,,,"Time spent: 99% 17x sat (652 sec), 0% 60x opt_clean (0 sec), ..."
+fp/array_top/cache/pd_tcl_fp_netlist.log,2026-12-22 12:58,,,,,,,,0:08.15,,Elapsed time: 0:08.15[h:]min:sec. CPU time: user 15.62 sys 1.96 (215%). Peak memory: 758256KB.
+fp/array_top_io/cache/pd_tcl_fp_netlist.log,2026-12-21 23:58,,,,,,,,0:12.77,,Elapsed time: 0:12.77[h:]min:sec. CPU time: user 30.08 sys 5.71 (280%). Peak memory: 757684KB.
+fp/array_top_wide/cache/pd_tcl_fp_netlist.log,2026-12-22 02:10,,,,,,,,0:05.49,,Elapsed time: 0:05.49[h:]min:sec. CPU time: user 11.21 sys 1.64 (233%). Peak memory: 758164KB.
+g4_validation/check_leaf.log,2026-12-20 17:24,,,,,,,,,,worst slack min -2.76
+g4_validation/cts.log,2026-12-20 17:23,315716.7,-4.9889676e-11,272,2093,3346,,,1:41.29,make: *** [Makefile:586: /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/row0_k8_g4/4_1_cts.odb] Error 2,make: *** [Makefile:586: /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/row0_k8_g4/4_1_cts.odb] Error 2
+g4_validation/cts_retry.log,2026-12-20 17:26,,,272,2093,3346,,,2:14.60,,cp /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/row0_k8_g4/4_1_cts.odb /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/row0_k8_g4/4_cts
+g4_validation/row0_k8_g4_synth_cells.log,2026-12-20 17:18,,,,,,,,,,RQ rq 26395 INV 2479 FA 2128 DFF 2462 p2 1088 ICG 67
+g4_validation/row0_k8_rebalanced_synth_cells.log,2026-12-20 17:18,,,,,,,,,,RQ rq 26795 INV 2642 FA 2128 DFF 2614 p2 1088 ICG 83
+g4_validation/test-qn.log,2026-12-20 17:16,,,,,,,,,,- Verilator: cpu 0.045 s on 1 threads; allocated 7 MB
+g4_validation/test.log,2026-12-20 17:16,,,,,,TESTS=1 PASS=1 FAIL=0,,,,RESULT: PASS
+html-check/npm.log,2026-12-21 10:15,,,,,,,,,,added 23 packages in 5s
+html-check/server.log,2026-12-21 10:14,,,,,,,,,,
+pe-bank-select-audit.log,2026-12-20 23:07,,,,,,TESTS=1 PASS=1 FAIL=0,,,,- :0: Verilog $finish
+pe-bank-select-mutant.log,2026-12-20 23:07,,,,,,TESTS=1 PASS=0 FAIL=1,,,,MUTATION CHECK: expected FAIL: direct i_a_sel violates existing interface
+pe_tile_98_final.log,2026-12-21 15:46,11341.3,6.380019e-11,,212,216,,,0:01.35,,Total                              324     1064     3.22     1218
+requant_formal.log,2026-12-21 21:44,,,,,,,proof finished - no model found: SUCCESS!,,,"Time spent: 97% 2x sat (89 sec), 0% 6x opt_clean (0 sec), ..."
+review/alt1.log,2026-12-18 02:18,,,,,,,,,,"Time spent: 43% 1x extract_fa (1 sec), 25% 1x abc (0 sec), ..."
+review/alt2.log,2026-12-18 02:18,,,,,,,,,,"Time spent: 58% 1x extract_fa (2 sec), 17% 1x abc (0 sec), ..."
+review/array_rtl_test.log,2026-12-18 01:42,,,,,,TESTS=11 PASS=11 FAIL=0,,,,- :0: Verilog $finish
+review/base_array_top.log,2026-12-18 02:21,,,,,,TESTS=11 PASS=11 FAIL=0,,,,- :0: Verilog $finish
+review/base_io1/sim.log,2026-12-18 02:21,,,,,,TESTS=11 PASS=11 FAIL=0,,,,- :0: Verilog $finish
+review/base_io3/sim.log,2026-12-18 02:21,,,,,,TESTS=11 PASS=11 FAIL=0,,,,- :0: Verilog $finish
+review/base_lint.log,2026-12-18 02:19,,,,,,,,,,"- Verilator: Walltime 5.982 s (elab=0.097, cvt=5.192, bld=0.000); cpu 5.976 s on 1 threads; allocated 526.453 MB"
+review/base_qn.log,2026-12-18 02:19,,,,,,,,,,- Verilator: cpu 0.019 s on 1 threads; allocated 7 MB
+review/compact/base_links.log,2026-12-18 10:50,,,,,,,,,,o_w_top*            384 expected   384 direct   384 aligned
+review/compact/bench.log,2026-12-18 11:56,,,,,,,,,,"all numbers are the proxy's (estimates), except a run's own measured ones. each shortlist folder has the pd command to try it: <out>/shortlist/<id>/run.sh"
+review/compact/compact_links.log,2026-12-18 10:59,,,,,,,,,,o_w_top*            384 expected   384 direct   384 aligned
+review/compact/internal.log,2026-12-18 10:55,,,,,,,,,,[INFO PSM-0040] All shapes on net VSS are connected.
+review/compact/learn.log,2026-12-18 11:58,,,,,,,,,,"all numbers are the proxy's (estimates), except a run's own measured ones. each shortlist folder has the pd command to try it: <out>/shortlist/<id>/run.sh"
+review/compact/pins.log,2026-12-18 10:55,,,,,,,,,,[INFO PSM-0040] All shapes on net VDD are connected.
+review/compact/place.log,2026-12-18 10:49,,,,,,,,0:04.70,,10. Executing EXTRACT_FA pass (find and extract full/half adders).
+review/compact/power.log,2026-12-18 10:54,,,,,,,,,[ERROR PSM-0025] VSS does not contain any terminals,VSS failed PSM-0025
+review/compact/probe.log,2026-12-18 11:33,,,,,,,,,,"all numbers are the proxy's (estimates), except a run's own measured ones. each shortlist folder has the pd command to try it: <out>/shortlist/<id>/run.sh"
+review/compact/replay.log,2026-12-18 11:59,,,,,,,,,,"all numbers are the proxy's (estimates), except a run's own measured ones. each shortlist folder has the pd command to try it: <out>/shortlist/<id>/run.sh"
+review/compact/restart.log,2026-12-18 10:55,,-4.190004e-11,10,,,,,1:54.98,make: *** [Makefile:538: /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/compact01/3_3_place_gp.odb] Error 2,make: *** [Makefile:538: /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/compact01/3_3_place_gp.odb] Error 2
+review/compact/resume.log,2026-12-18 10:59,374143.8,-4.190004e-11,21,3540,3575,,,1:00.53,,cp /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/compact01/3_5_place_dp.odb /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/compact01/3_
+review/compact/search.log,2026-12-18 11:34,,,,,,,,,,"all numbers are the proxy's (estimates), except a run's own measured ones. each shortlist folder has the pd command to try it: <out>/shortlist/<id>/run.sh"
+review/compact/search2.log,2026-12-18 11:36,,,,,,,,,,"all numbers are the proxy's (estimates), except a run's own measured ones. each shortlist folder has the pd command to try it: <out>/shortlist/<id>/run.sh"
+review/compact/unit.log,2026-12-18 11:55,,,,,,,,,,wrote /tmp/tmpm4bmyfzg/fp.toml
+review/compact/vss.log,2026-12-18 10:56,,,,,,,,,,[INFO PSM-0040] All shapes on net VSS are connected.
+review/except-mac.log,2026-12-18 01:14,,,,,,,proof finished - no model found: SUCCESS!,,,"Time spent: 98% 11x sat (73 sec), 0% 30x opt_clean (0 sec), ..."
+review/fullword/explore.log,2026-12-18 12:26,,,,,,,,,,"all numbers are the proxy's (estimates), except a run's own measured ones. each shortlist folder has the pd command to try it: <out>/shortlist/<id>/run.sh"
+review/fullword/floorplan.log,2026-12-18 12:24,,,,,,,,0:26.84,,cp /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/fullword01/2_4_floorplan_pdn.odb /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/fullwo
+review/fullword/grid.log,2026-12-18 12:24,,,,,,,,0:11.85,,Elapsed time: 0:11.85[h:]min:sec. CPU time: user 17.31 sys 0.94 (153%). Peak memory: 567144KB.
+review/fullword/lint.log,2026-12-18 12:18,,,,,,,,,,"- Verilator: Walltime 15.378 s (elab=0.247, cvt=12.884, bld=0.000); cpu 15.366 s on 1 threads; allocated 526.457 MB"
+review/fullword/synth.log,2026-12-18 12:23,,,,,,,,0:19.45,,1_synth                .sdc                                       ffe393b83b
+review/fullword/test.log,2026-12-18 12:23,,,,,,TESTS=11 PASS=11 FAIL=0,,,,- :0: Verilog $finish
+review/interrupted-build.log,2026-12-18 01:13,,,,,,TESTS=1 PASS=1 FAIL=0,,,make: *** [Makefile:32: test] Error 1,make: *** [Makefile:32: test] Error 1
+review/io1/sim.log,2026-12-18 01:43,,,,,,TESTS=11 PASS=11 FAIL=0,,,,- :0: Verilog $finish
+review/io3/sim.log,2026-12-18 01:43,,,,,,TESTS=11 PASS=11 FAIL=0,,,,- :0: Verilog $finish
+review/isolated_delay_base.log,2026-12-18 02:11,,,,,,,,,,"Time spent: 88% 1x abc (0 sec), 2% 2x read_liberty (0 sec), ..."
+review/isolated_delay_opt.log,2026-12-18 02:11,,,,,,,,,,"Time spent: 32% 1x abc (0 sec), 14% 2x read_liberty (0 sec), ..."
+review/isolated_qn_base.log,2026-12-18 02:11,,,,,,,,,,"Time spent: 42% 1x extract_fa (0 sec), 12% 1x abc (0 sec), ..."
+review/isolated_qn_opt.log,2026-12-18 02:11,,,,,,,,,,"Time spent: 42% 1x extract_fa (0 sec), 12% 1x abc (0 sec), ..."
+review/lane_base.log,2026-12-18 02:19,,,,,,,,,,"Time spent: 57% 1x extract_fa (2 sec), 17% 1x abc (0 sec), ..."
+review/lane_original.log,2026-12-18 02:19,,,,,,,,,,"Time spent: 36% 1x abc (0 sec), 26% 1x extract_fa (0 sec), ..."
+review/lint.log,2026-12-18 01:13,,,,,,,,,,"- Verilator: Walltime 9.282 s (elab=0.181, cvt=7.896, bld=0.000); cpu 9.277 s on 1 threads; allocated 526.457 MB"
+review/pd-tests.log,2026-12-18 01:12,,,,,,,,,,"68 passed, 0 failed"
+review/pinout/firefox.log,2026-12-18 12:05,,,,,,,,,,*** You are running in headless mode.
+review/regression.log,2026-12-18 01:15,,,,,,,,,,35 passed
+review/resume.log,2026-12-18 01:14,,,,,,,,,,make: Nothing to be done for 'floorplan'.
+review/review800.log,2026-12-18 01:04,361761.6,-2.9318326e-11,184,4129,8009,,,2:47.55,,cp /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/review800/4_1_cts.odb /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/review800/4_cts.o
+review/review_rq.log,2026-12-18 01:01,,,,,,,proof finished - no model found: SUCCESS!,,,"Time spent: 94% 3x sat (22 sec), 2% 2x read_slang (0 sec), ..."
+review/rtl_lint.log,2026-12-18 01:42,,,,,,,,,,"- Verilator: Walltime 7.376 s (elab=0.154, cvt=6.085, bld=0.000); cpu 7.375 s on 1 threads; allocated 529.449 MB"
+review/speed_isolated_delay_base.log,2026-12-18 02:12,,,,,,,,,,"Time spent: 35% 1x abc (0 sec), 12% 2x read_liberty (0 sec), ..."
+review/speed_isolated_delay_opt.log,2026-12-18 02:12,,,,,,,,,,"Time spent: 31% 1x abc (0 sec), 12% 2x read_liberty (0 sec), ..."
+review/speed_isolated_qn_base.log,2026-12-18 02:12,,,,,,,,,,"Time spent: 36% 1x abc (0 sec), 29% 1x extract_fa (0 sec), ..."
+review/speed_isolated_qn_opt.log,2026-12-18 02:12,,,,,,,,,,"Time spent: 38% 1x abc (0 sec), 28% 1x extract_fa (0 sec), ..."
+review/test_qn.log,2026-12-18 02:11,,,,,,,,,,"- Verilator: Walltime 6.788 s (elab=0.011, cvt=0.206, bld=6.528); cpu 0.284 s on 3 threads; allocated 57.531 MB"
+review/test_qn_final.log,2026-12-18 02:13,,,,,,,,,,- Verilator: cpu 0.012 s on 1 threads; allocated 7 MB
+review/tight_next.log,2026-12-18 01:14,,,,,,,,0:13.98,,cp /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/tight_next/2_4_floorplan_pdn.odb /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/tight_
+study/180.840_compact_blocks_ctrl.log,2026-12-21 21:52,,,,,,,,,,IO_SPAN 8870.034 FIRM 240
+study/180.840_compact_blocks_open.log,2026-12-21 21:52,,,,,,,,,,IO_SPAN 9305.735 FIRM 240
+study/180.840_compact_blocks_south.log,2026-12-21 21:53,,,,,,,,,,IO_SPAN 8529.471 FIRM 240
+study/180.840_compact_blocks_zones.log,2026-12-21 21:53,,,,,,,,,,IO_SPAN 8931.732 FIRM 240
+study/180.840_compact_corner_ctrl.log,2026-12-21 21:52,,,,,,,,,,IO_SPAN 5166.762 FIRM 240
+study/180.840_compact_corner_open.log,2026-12-21 21:52,,,,,,,,,,IO_SPAN 5878.915 FIRM 240
+study/180.840_compact_corner_south.log,2026-12-21 21:52,,,,,,,,,,IO_SPAN 5588.564 FIRM 240
+study/180.840_compact_corner_zones.log,2026-12-21 21:52,,,,,,,,,,IO_SPAN 5801.982 FIRM 240
+study/180.840_compact_paired_ctrl.log,2026-12-21 21:52,,,,,,,,,,IO_SPAN 4932.457 FIRM 240
+study/180.840_compact_paired_open.log,2026-12-21 21:52,,,,,,,,,,IO_SPAN 5822.775 FIRM 240
+study/180.840_compact_paired_south.log,2026-12-21 21:52,,,,,,,,,,IO_SPAN 5502.798 FIRM 240
+study/180.840_compact_paired_zones.log,2026-12-21 21:52,,,,,,,,,,IO_SPAN 4891.352 FIRM 240
+study/180.840_compact_wrap_ctrl.log,2026-12-21 21:53,,,,,,,,,,IO_SPAN 8371.245 FIRM 240
+study/180.840_compact_wrap_open.log,2026-12-21 21:53,,,,,,,,,,IO_SPAN 6639.57 FIRM 240
+study/180.840_compact_wrap_south.log,2026-12-21 21:53,,,,,,,,,,IO_SPAN 6196.587 FIRM 240
+study/180.840_compact_wrap_zones.log,2026-12-21 21:53,,,,,,,,,,IO_SPAN 8332.965 FIRM 240
+study/180.840_high_blocks_ctrl.log,2026-12-21 21:56,,,,,,,,,,IO_SPAN 9051.056 FIRM 240
+study/180.840_high_blocks_open.log,2026-12-21 21:55,,,,,,,,,,IO_SPAN 9168.943 FIRM 240
+study/180.840_high_blocks_south.log,2026-12-21 21:56,,,,,,,,,,IO_SPAN 8699.872 FIRM 240
+study/180.840_high_blocks_zones.log,2026-12-21 21:57,,,,,,,,,,IO_SPAN 8817.256 FIRM 240
+study/180.840_high_corner_ctrl.log,2026-12-21 21:55,,,,,,,,,,IO_SPAN 5692.834 FIRM 240
+study/180.840_high_corner_open.log,2026-12-21 21:55,,,,,,,,,,IO_SPAN 5933.669 FIRM 240
+study/180.840_high_corner_south.log,2026-12-21 21:56,,,,,,,,,,IO_SPAN 5762.975 FIRM 240
+study/180.840_high_corner_zones.log,2026-12-21 21:56,,,,,,,,,,IO_SPAN 5502.862 FIRM 240
+study/180.840_high_paired_ctrl.log,2026-12-21 21:55,,,,,,,,,,IO_SPAN 4863.496 FIRM 240
+study/180.840_high_paired_open.log,2026-12-21 21:55,,,,,,,,,,IO_SPAN 5791.705 FIRM 240
+study/180.840_high_paired_south.log,2026-12-21 21:55,,,,,,,,,,IO_SPAN 5629.962 FIRM 240
+study/180.840_high_paired_zones.log,2026-12-21 21:56,,,,,,,,,,IO_SPAN 5053.322 FIRM 240
+study/180.840_high_wrap_ctrl.log,2026-12-21 21:57,,,,,,,,,,IO_SPAN 8393.388 FIRM 240
+study/180.840_high_wrap_open.log,2026-12-21 21:56,,,,,,,,,,IO_SPAN 6582.854 FIRM 240
+study/180.840_high_wrap_south.log,2026-12-21 21:56,,,,,,,,,,IO_SPAN 6351.096 FIRM 240
+study/180.840_high_wrap_zones.log,2026-12-21 21:57,,,,,,,,,,IO_SPAN 8363.689 FIRM 240
+study/180.840_inset_blocks_ctrl.log,2026-12-21 22:00,,,,,,,,,,IO_SPAN 8772.903 FIRM 240
+study/180.840_inset_blocks_open.log,2026-12-21 22:00,,,,,,,,,,IO_SPAN 7200.784 FIRM 240
+study/180.840_inset_blocks_south.log,2026-12-21 22:00,,,,,,,,,,IO_SPAN 8080.814 FIRM 240
+study/180.840_inset_blocks_zones.log,2026-12-21 22:01,,,,,,,,,,IO_SPAN 8704.15 FIRM 240
+study/180.840_inset_corner_ctrl.log,2026-12-21 22:00,,,,,,,,,,IO_SPAN 5185.758 FIRM 240
+study/180.840_inset_corner_open.log,2026-12-21 21:59,,,,,,,,,,IO_SPAN 5698.109 FIRM 240
+study/180.840_inset_corner_south.log,2026-12-21 21:59,,,,,,,,,,IO_SPAN 5298.427 FIRM 240
+study/180.840_inset_corner_zones.log,2026-12-21 22:00,,,,,,,,,,IO_SPAN 5091.197 FIRM 240
+study/180.840_inset_paired_ctrl.log,2026-12-21 21:59,,,,,,,,,,IO_SPAN 4795.264 FIRM 240
+study/180.840_inset_paired_open.log,2026-12-21 21:59,,,,,,,,,,IO_SPAN 5277.845 FIRM 240
+study/180.840_inset_paired_south.log,2026-12-21 21:59,,,,,,,,,,IO_SPAN 5082.431 FIRM 240
+study/180.840_inset_paired_zones.log,2026-12-21 21:59,,,,,,,,,,IO_SPAN 4829.1 FIRM 240
+study/180.840_inset_wrap_ctrl.log,2026-12-21 22:01,,,,,,,,,,IO_SPAN 8491.206 FIRM 240
+study/180.840_inset_wrap_open.log,2026-12-21 22:00,,,,,,,,,,IO_SPAN 6203.202 FIRM 240
+study/180.840_inset_wrap_south.log,2026-12-21 22:01,,,,,,,,,,IO_SPAN 5799.288 FIRM 240
+study/180.840_inset_wrap_zones.log,2026-12-21 22:01,,,,,,,,,,IO_SPAN 8423.844 FIRM 240
+study/180.840_narrow_blocks_ctrl.log,2026-12-21 22:02,,,,,,,,,,IO_SPAN 9135.07 FIRM 240
+study/180.840_narrow_blocks_open.log,2026-12-21 22:02,,,,,,,,,,IO_SPAN 9306.972 FIRM 240
+study/180.840_narrow_blocks_south.log,2026-12-21 22:02,,,,,,,,,,IO_SPAN 8583.914 FIRM 240
+study/180.840_narrow_blocks_zones.log,2026-12-21 22:02,,,,,,,,,,IO_SPAN 9000.601 FIRM 240
+study/180.840_narrow_corner_ctrl.log,2026-12-21 22:02,,,,,,,,,,IO_SPAN 5485.886 FIRM 240
+study/180.840_narrow_corner_open.log,2026-12-21 22:01,,,,,,,,,,IO_SPAN 6070.26 FIRM 240
+study/180.840_narrow_corner_south.log,2026-12-21 22:02,,,,,,,,,,IO_SPAN 5826.975 FIRM 240
+study/180.840_narrow_corner_zones.log,2026-12-21 22:02,,,,,,,,,,IO_SPAN 5527.832 FIRM 240
+study/180.840_narrow_paired_ctrl.log,2026-12-21 22:01,,,,,,,,,,IO_SPAN 4865.097 FIRM 240
+study/180.840_narrow_paired_open.log,2026-12-21 22:01,,,,,,,,,,IO_SPAN 5946.602 FIRM 240
+study/180.840_narrow_paired_south.log,2026-12-21 22:01,,,,,,,,,,IO_SPAN 5610.583 FIRM 240
+study/180.840_narrow_paired_zones.log,2026-12-21 22:01,,,,,,,,,,IO_SPAN 4745.534 FIRM 240
+study/180.840_narrow_wrap_ctrl.log,2026-12-21 22:03,,,,,,,,,,IO_SPAN 8369.4 FIRM 240
+study/180.840_narrow_wrap_open.log,2026-12-21 22:02,,,,,,,,,,IO_SPAN 6980.02 FIRM 240
+study/180.840_narrow_wrap_south.log,2026-12-21 22:02,,,,,,,,,,IO_SPAN 6314.417 FIRM 240
+study/180.840_narrow_wrap_zones.log,2026-12-21 22:03,,,,,,,,,,IO_SPAN 8277.159 FIRM 240
+study/180.840_spread_blocks_ctrl.log,2026-12-21 21:58,,,,,,,,,,IO_SPAN 9315.962 FIRM 240
+study/180.840_spread_blocks_open.log,2026-12-21 21:57,,,,,,,,,,IO_SPAN 9319.968 FIRM 240
+study/180.840_spread_blocks_south.log,2026-12-21 21:58,,,,,,,,,,IO_SPAN 8831.891 FIRM 240
+study/180.840_spread_blocks_zones.log,2026-12-21 21:58,,,,,,,,,,IO_SPAN 9078.653 FIRM 240
+study/180.840_spread_corner_ctrl.log,2026-12-21 21:58,,,,,,,,,,IO_SPAN 5453.702 FIRM 240
+study/180.840_spread_corner_open.log,2026-12-21 21:57,,,,,,,,,,IO_SPAN 6086.359 FIRM 240
+study/180.840_spread_corner_south.log,2026-12-21 21:57,,,,,,,,,,IO_SPAN 5809.128 FIRM 240
+study/180.840_spread_corner_zones.log,2026-12-21 21:58,,,,,,,,,,IO_SPAN 5608.537 FIRM 240
+study/180.840_spread_paired_ctrl.log,2026-12-21 21:57,,,,,,,,,,IO_SPAN 4964.658 FIRM 240
+study/180.840_spread_paired_open.log,2026-12-21 21:57,,,,,,,,,,IO_SPAN 5855.418 FIRM 240
+study/180.840_spread_paired_south.log,2026-12-21 21:57,,,,,,,,,,IO_SPAN 5594.078 FIRM 240
+study/180.840_spread_paired_zones.log,2026-12-21 21:57,,,,,,,,,,IO_SPAN 5184.086 FIRM 240
+study/180.840_spread_wrap_ctrl.log,2026-12-21 21:59,,,,,,,,,,IO_SPAN 8262.988 FIRM 240
+study/180.840_spread_wrap_open.log,2026-12-21 21:58,,,,,,,,,,IO_SPAN 7129.934 FIRM 240
+study/180.840_spread_wrap_south.log,2026-12-21 21:58,,,,,,,,,,IO_SPAN 6344.188 FIRM 240
+study/180.840_spread_wrap_zones.log,2026-12-21 21:59,,,,,,,,,,IO_SPAN 8326.223 FIRM 240
+study/180.840_wide_blocks_ctrl.log,2026-12-21 21:54,,,,,,,,,,IO_SPAN 9228.877 FIRM 240
+study/180.840_wide_blocks_open.log,2026-12-21 21:54,,,,,,,,,,IO_SPAN 8251.592 FIRM 240
+study/180.840_wide_blocks_south.log,2026-12-21 21:54,,,,,,,,,,IO_SPAN 7846.452 FIRM 240
+study/180.840_wide_blocks_zones.log,2026-12-21 21:54,,,,,,,,,,IO_SPAN 8963.868 FIRM 240
+study/180.840_wide_corner_ctrl.log,2026-12-21 21:54,,,,,,,,,,IO_SPAN 5335.316 FIRM 240
+study/180.840_wide_corner_open.log,2026-12-21 21:53,,,,,,,,,,IO_SPAN 5395.729 FIRM 240
+study/180.840_wide_corner_south.log,2026-12-21 21:54,,,,,,,,,,IO_SPAN 4586.216 FIRM 240
+study/180.840_wide_corner_zones.log,2026-12-21 21:54,,,,,,,,,,IO_SPAN 5096.375 FIRM 240
+study/180.840_wide_paired_ctrl.log,2026-12-21 21:53,,,,,,,,,,IO_SPAN 4983.129 FIRM 240
+study/180.840_wide_paired_open.log,2026-12-21 21:53,,,,,,,,,,IO_SPAN 4893.718 FIRM 240
+study/180.840_wide_paired_south.log,2026-12-21 21:53,,,,,,,,,,IO_SPAN 4381.097 FIRM 240
+study/180.840_wide_paired_zones.log,2026-12-21 21:54,,,,,,,,,,IO_SPAN 4678.475 FIRM 240
+study/180.840_wide_wrap_ctrl.log,2026-12-21 21:55,,,,,,,,,,IO_SPAN 8069.184 FIRM 240
+study/180.840_wide_wrap_open.log,2026-12-21 21:54,,,,,,,,,,IO_SPAN 6200.774 FIRM 240
+study/180.840_wide_wrap_south.log,2026-12-21 21:54,,,,,,,,,,IO_SPAN 5205.181 FIRM 240
+study/180.840_wide_wrap_zones.log,2026-12-21 21:55,,,,,,,,,,IO_SPAN 7934.033 FIRM 240
+study/cts/compact_paired_open.log,2026-12-21 22:12,430399.7,-5.5205146e-12,267,2236,5205,,,2:27.74,make: *** [Makefile:586: /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/compact_paired_open/4_1_cts.odb] Error 2,make: *** [Makefile:586: /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/compact_paired_open/4_1_cts.odb] Error 2
+study/cts/narrow_paired_open.log,2026-12-21 22:11,436154.1,-1.6998125e-11,79,2740,9466,,,1:43.52,make: *** [Makefile:586: /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/narrow_paired_open/4_1_cts.odb] Error 2,make: *** [Makefile:586: /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/narrow_paired_open/4_1_cts.odb] Error 2
+study/cts/wide_paired_south.log,2026-12-21 22:11,427716.4,4.149403e-12,203,1404,2295,,,1:50.71,,cp /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/wide_paired_south/4_1_cts.odb /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/wide_pair
+study/high_south.log,2026-12-21 22:03,,-1.3525181e-11,,,,,,0:01.54,,Terminated
+study/next4/fp_e9760c3b.log,2026-12-22 01:32,,,,,,,,0:18.13,make: *** [Makefile:586: /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/fp_e9760c3b/4_1_cts.odb] Error 2,fp_e9760c3b: /home/link/workspace/work/asic/systolic_array/build/pd/reports/asap7/array_top/fp_e9760c3b/pd_floorplan.png (1.3 s)
+study/next4/wide_paired_south.log,2026-12-22 01:29,,,,,,,,,,pd: wide_paired_south already exists without a saved recipe. Use a fresh run name.
+study/next4/wide_t500.log,2026-12-22 01:31,431183.5,2.21273e-12,18,1480,2618,,,0:29.79,,wide_t500: /home/link/workspace/work/asic/systolic_array/build/pd/reports/asap7/array_top/wide_t500/pd_floorplan.png (1.2 s)
+study/next4/wide_t500_s2.log,2026-12-22 01:34,435096.3,-3.04542e-11,151,1287,2545,,,0:34.62,,wide_t500_s2: /home/link/workspace/work/asic/systolic_array/build/pd/reports/asap7/array_top/wide_t500_s2/pd_floorplan.png (1.3 s)
+study/north_ctrl.log,2026-12-21 22:03,,8.3517915e-12,1,2036,2537,,,6:20.58,,Terminated
+study/north_open.log,2026-12-21 22:03,,-9.768908e-12,4,2071,2508,,,2:04.78,,make: *** [Makefile:550: /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/north_open/3_5_place_dp.odb] Terminated
+study/partition/partcmp_20261222_000955/partcmp_20261222_000955_balance110.log,2026-12-22 00:29,445400.6,-1.4047133e-10,36,2093,2460,,,0:13.91,,make: *** [Makefile:550: /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/partcmp_20261222_000955_balance110/3_5_place_dp.odb] Interrupt
+study/partition/partcmp_20261222_000955/partcmp_20261222_000955_cluster16.log,2026-12-22 00:25,438040.3,-1.6403662e-10,56,2054,2400,,,0:20.42,,cp /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/partcmp_20261222_000955_cluster16/3_5_place_dp.odb /home/link/workspace/work/asic/systolic_array/build/pd/results/asap
+study/partition/partcmp_20261222_000955/partcmp_20261222_000955_cluster48.log,2026-12-22 00:27,468648.3,-1.7671019e-10,44,2050,2383,,,0:21.67,,cp /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/partcmp_20261222_000955_cluster48/3_5_place_dp.odb /home/link/workspace/work/asic/systolic_array/build/pd/results/asap
+study/partition/partcmp_20261222_000955/partcmp_20261222_000955_parts16.log,2026-12-22 00:23,442465.3,-1.235825e-10,39,2083,2444,,,0:19.65,,cp /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/partcmp_20261222_000955_parts16/3_5_place_dp.odb /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/
+study/partition/partcmp_20261222_000955/partcmp_20261222_000955_parts4.log,2026-12-22 00:22,455354.8,-2.1692192e-10,39,1971,2346,,,0:19.13,,cp /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/partcmp_20261222_000955_parts4/3_5_place_dp.odb /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/a
+study/partition/partcmp_20261222_000955/partcmp_20261222_000955_seed2.log,2026-12-22 00:20,443221.8,-3.4281405e-10,43,2078,2455,,,0:20.84,,cp /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/partcmp_20261222_000955_seed2/3_5_place_dp.odb /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/ar
+study/partition/partcmp_20261222_000955/partcmp_20261222_000955_timing100.log,2026-12-22 00:18,450351.6,,,,,,,0:47.85,,cp /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/partcmp_20261222_000955_timing100/3_5_place_dp.odb /home/link/workspace/work/asic/systolic_array/build/pd/results/asap
+study/partition/partcmp_20261222_000955/partcmp_20261222_000955_timing500.log,2026-12-22 00:19,446914.3,,,,,,,0:29.72,,cp /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/partcmp_20261222_000955_timing500/3_5_place_dp.odb /home/link/workspace/work/asic/systolic_array/build/pd/results/asap
+study/reference.log,2026-12-21 21:53,,,,,,,,,,IO_SPAN 7826.239 FIRM 240
+study/slim_paired.log,2026-12-21 22:03,,,,,,,,0:01.64,,make: *** [Makefile:538: /home/link/workspace/work/asic/systolic_array/build/pd/results/asap7/array_top/slim_paired/3_3_place_gp.odb] Terminated
+top-down-weight-audit.log,2026-12-20 23:12,,,,,,TESTS=1 PASS=1 FAIL=0,,,,make: *** Deleting intermediate file 'Vtop__ALL.verilator_deplist.tmp'

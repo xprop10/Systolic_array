@@ -1,0 +1,12 @@
+{
+  "finish__timing__setup__ws": {"value": 0, "compare": ">="},
+  "finish__timing__hold__ws": {"value": 0, "compare": ">="},
+  "finish__timing__drv__setup_violation_count": {"value": 0, "compare": "<="},
+  "finish__timing__drv__hold_violation_count": {"value": 0, "compare": "<="},
+  "finish__timing__drv__max_slew": {"value": 0, "compare": "<="},
+  "finish__timing__drv__max_cap": {"value": 0, "compare": "<="},
+  "finish__timing__drv__max_fanout": {"value": 0, "compare": "<="},
+  "detailedroute__route__drc_errors": {"value": 0, "compare": "<="},
+  "detailedroute__antenna__violating__nets": {"value": 0, "compare": "<="},
+  "detailedroute__flow__errors__count": {"value": 0, "compare": "<="}
+}

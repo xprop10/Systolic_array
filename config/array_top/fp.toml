@@ -1,0 +1,118 @@
+# floorplan search for the fixed-role array_top: A banks east, W north, R south, tiles mirrored
+#   pd -d array_top explore dream --batch NAME     search, then DREAMPlace on the best
+#   pd -d array_top explore show NAME
+# die and core are free. every number is an estimate until the flow has run it
+
+design = "array_top"
+netlist_from = "tpu_g2"
+work_homes = ["build/pd"]
+samples = 1024
+seed = 1222
+shortlist = 8
+margin_um = 2.052
+halo_um = 0.54
+post_place_tcl = "floorplan/channels.tcl"
+objectives = ["die_area_um2", "hpwl_um", "setup_cost_ps", "cong_p99"]
+
+[knobs]
+# ranges of the good floorplans in tpu_free2 and tpu_en (12-22), wider where the best sat at a limit
+# tpu_g2: 212.544 x 182.520
+die_width = [212.0, 229.0]
+die_height = [168.0, 197.0]
+place_density = [0.62, 0.75]
+# grid origin past the core corner: csr strip west, requant band south. tpu_g2: 3.7, 41.6
+grid_x = [0.5, 12.0]
+grid_y = [28.0, 46.0]
+# inset: core edge to the banks. gap: between banks of a role (A 8.7 = one per tile row)
+a_inset = [0.5, 12.0]
+a_gap = [1.1, 8.7]
+w_inset = [0.5, 14.0]
+w_gap = [1.2, 42.0]
+w_offset = [-20.0, 20.0]
+r_inset = [0.5, 6.0]
+r_gap = [1.2, 42.0]
+r_offset = [0.0, 32.0]
+# bus centres along their edges
+w_at = [0.64, 0.80]
+a_at = [0.43, 0.75]
+r_at = [0.35, 0.75]
+
+[resolution]
+hpwl_um = "0.5%"
+cong_p99 = 0.01
+setup_cost_ps = 3
+
+# the finished run's cells, hold and slew buffers included, must fit
+[capacity]
+area_variant = "tpu_g2"
+area_metric = "finish__design__instance__area__stdcell"
+area_log = "6_report.json"
+max_density = 0.68
+row_halo = 0.54
+reserved_grid = "tiles"
+edges = ["left", "right", "bottom", "top"]
+
+[pdn_blockage]
+M2 = 0.067
+M5 = 0.144
+M6 = 0.156
+
+[macros.tiles]
+match = 'g_tr\\?\[(\d+)\\?\].*g_tc\\?\[(\d+)\\?\]'
+kind = "grid"
+corner = "bottom_left"
+order = "reverse"
+orient = "MY"
+channel = [2.70, 2.16]
+edge_room = [0.0, 0.0]
+offset_x = "grid_x"
+offset_y = "grid_y"
+
+[macros.activation]
+match = 'g_buf\\?\[([0-3])\\?\].*u_mem'
+kind = "row"
+edge = "right"
+align = "grid"
+orient = "MY"
+inset = "a_inset"
+gap = "a_gap"
+
+[macros.weight]
+match = 'g_buf\\?\[([45])\\?\].*u_mem'
+kind = "row"
+edge = "top"
+align = "grid"
+order = "reverse"
+orient = "MY"
+inset = "w_inset"
+gap = "w_gap"
+offset = "w_offset"
+
+[macros.result]
+match = 'g_buf\\?\[([67])\\?\].*u_mem'
+kind = "row"
+edge = "bottom"
+align = "grid"
+order = "reverse"
+orient = "MY"
+inset = "r_inset"
+gap = "r_gap"
+offset = "r_offset"
+
+[io.w_data]
+at = "w_at"
+[io.a_data]
+at = "a_at"
+[io.a_ctrl]
+follow = "a_data"
+[io.r_data]
+at = "r_at"
+[io.r_ctrl]
+follow = "r_data"
+
+[learning]
+min_distance_um = 1.5
+
+[dream]
+top = 16
+rounds = 3
