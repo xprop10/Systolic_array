@@ -9,6 +9,8 @@ cocotb benches on Verilator.
 """
 import argparse
 import os
+import re
+import signal
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -33,6 +35,7 @@ RUNS = {
     "systolic_array_t16": ("systolic_array", {"ARRAY_TILE": 16}),
 }
 PARALLEL = 3
+GL_LIMIT = 900     # seconds for the gate-level tests, which take about 40
 
 
 def rtl_files():
@@ -40,8 +43,22 @@ def rtl_files():
     return [ROOT / line for line in lines if line]
 
 
-def simulate(name, top, defines, sources, waves=False, build_jobs=4, parameters=None):
-    """Build and run one bench; True when every test passed. Parameters are also in the bench's env."""
+def plain_flop(m):
+    """The library's flops are tables, which race in Verilator: the same flop as an always block."""
+    name = m.group(1)
+    if name.startswith("DFFHQN"):
+        return (f"module {name} (output reg QN, input D, CLK);\n"
+                "  always @(posedge CLK) QN <= ~D;\nendmodule")
+    if name.startswith("DFFASRHQN"):
+        return (f"module {name} (output reg QN, input D, RESETN, SETN, CLK);\n"
+                "  always @(posedge CLK or negedge RESETN or negedge SETN)\n"
+                "    if (!RESETN) QN <= 1; else if (!SETN) QN <= 0; else QN <= ~D;\nendmodule")
+    return m.group(0)
+
+
+def simulate(name, top, defines, sources, waves=False, build_jobs=4, parameters=None, limit=0):
+    """Build and run one bench; True when every test passed. Parameters are also in the bench's env.
+    limit: seconds the tests may take, 0 for no limit."""
     import cocotb_tools.runner as cr
     sys.path[:0] = [str(ROOT / "dv" / "sim" / "tb"), str(ROOT / "dv" / "sim")]  # the runner hands sys.path to the bench
     cr.MAX_PARALLEL_BUILD_JOBS = build_jobs
@@ -54,8 +71,11 @@ def simulate(name, top, defines, sources, waves=False, build_jobs=4, parameters=
     parameters = parameters or {}
     runner.build(sources=sources, hdl_toplevel=top, defines=defines, parameters=parameters, build_dir=build,
                  waves=waves, build_args=args)
+    signal.signal(signal.SIGALRM, lambda *_: sys.exit(f"{name}: no result after {limit} s, a test hangs"))
+    signal.alarm(limit)
     runner.test(test_module=f"test_{top}", hdl_toplevel=top, build_dir=build, waves=waves,
                 extra_env={k: str(v) for k, v in (defines | parameters).items()})
+    signal.alarm(0)
     tests, failed = cr.get_results(build / "results.xml")
     return tests > 0 and failed == 0
 
@@ -112,13 +132,15 @@ def main():
 
     if a.gl:
         cells = sorted(f for f in Path(a.gl[0]).glob("*.v") if f.name != "dff.v")
+        text = re.sub(r"^module (\w+)\b.*?^endmodule", plain_flop, "".join(f.read_text() for f in cells),
+                      flags=re.S | re.M)
         # All threshold variants share the same functional model.
-        lvt = BUILD / "gl" / "lvt_cells.v"
-        lvt.parent.mkdir(parents=True, exist_ok=True)
-        lvt.write_text("".join(f.read_text().replace("_ASAP7_75t_R", "_ASAP7_75t_L").replace("altos_", "altos_l_")
-                               for f in cells))
-        sources = cells + [lvt] + [Path(n).resolve() for n in a.gl[1:]] + SRAM
-        return simulate("gl", "array_top", {"FUNCTIONAL": 1}, sources, a.waves, build_jobs=2)
+        rvt, lvt = (BUILD / "gl" / f"{vt}_cells.v" for vt in ("rvt", "lvt"))
+        rvt.parent.mkdir(parents=True, exist_ok=True)
+        rvt.write_text(text)
+        lvt.write_text(text.replace("_ASAP7_75t_R", "_ASAP7_75t_L").replace("altos_", "altos_l_"))
+        sources = [rvt, lvt] + [Path(n).resolve() for n in a.gl[1:]] + SRAM
+        return simulate("gl", "array_top", {"FUNCTIONAL": 1}, sources, a.waves, build_jobs=2, limit=GL_LIMIT)
     if not a.runs:
         return run_all()
 
