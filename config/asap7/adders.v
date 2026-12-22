@@ -1,4 +1,5 @@
-// orfs adder map without HAxp5 (V1.S.4), fa_n as FAx1
+// ADDER_MAP_FILE: ORFS's cells_adders_R.v without HAxp5, whose B and CON vias break V1.S.4 (README.md),
+// and rtl's fa_n (SYNTH_BLACKBOXES) as FAx1 itself, its outputs already inverted
 
 (* techmap_celltype = "$fa" *)
 module _tech_fa (A, B, C, X, Y);
@@ -28,4 +29,8 @@ endmodule
 
 module fa_n (input i_a, i_b, i_c, output o_co_n, o_s_n);
   FAx1_ASAP7_75t_R _TECHMAP_REPLACE_ (.A(i_a), .B(i_b), .CI(i_c), .CON(o_co_n), .SN(o_s_n));
+endmodule
+
+module pe_mux_n (input a_n, b_n, sel, sel_n, output y);
+  OAI22x1_ASAP7_75t_L _TECHMAP_REPLACE_ (.A1(a_n), .A2(sel), .B1(b_n), .B2(sel_n), .Y(y));
 endmodule
