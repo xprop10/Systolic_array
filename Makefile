@@ -6,15 +6,15 @@ ORFS_HOME ?= $(HOME)/eda/orfs/OpenROAD-flow-scripts
 ORFS_FLOW ?= $(ORFS_HOME)/flow
 # yosys from ORFS's build: pd exec runs a command with ORFS's env.sh sourced
 ORFS_ENV := $(PD)/pd exec
-# make gl: array_top's pd run, and its tile from the release (array_top's config names the default)
+# make gl: array_top's pd run, and its tile from the release (config/array_top/config.mk's default)
 VARIANT ?= base
-include config/tile.mk
+export TILE_VARIANT ?= pe_tile_98_final
 NETLIST ?= build/pd/results/asap7/array_top/$(VARIANT)/6_final.v
 
 RTL := $(shell sed 's/#.*//' rtl/files.f)
-SIM_MODELS := dv/sim/openroad_clkgate.sv $(addprefix ip/fakeram/asap7/sram_sp_64x64_,west.v north.v)
+SIM_MODELS := dv/sim/openroad_clkgate.sv ip/fakeram/sram_sp_128x64.v ip/fakeram/sram_sp_128x64_b4.v
 
-FREEZE_DIRS = rtl dv/sim dv/formal ip/fakeram/asap7 config/pe_tile config/asap7
+FREEZE_DIRS = rtl dv/sim dv/formal ip config/pe_tile config/asap7
 include mk/freeze.mk
 
 .PHONY: help test test-qn lint formal gl prune-sim clean distclean
@@ -33,8 +33,8 @@ test:
 
 test-qn:
 	@mkdir -p build/sim/qn
-	verilator --binary -j 3 --Mdir build/sim/qn --top-module test_qn -DDELAY_QN \
-		rtl/array_pkg.sv rtl/requant/requant_pkg.sv rtl/requant/requant.sv rtl/array/delay_line.sv \
+	verilator --binary -j 3 --Mdir build/sim/qn --top-module test_qn \
+		rtl/array_pkg.sv rtl/requant/requant_pkg.sv rtl/requant/delay_ring.sv rtl/requant/requant.sv rtl/array/delay_line.sv \
 		dv/sim/openroad_clkgate.sv dv/sim/tb/test_qn.sv
 	build/sim/qn/Vtest_qn
 
