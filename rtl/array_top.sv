@@ -1,18 +1,13 @@
-/// Accelerator top level: APB4 CSRs, job queue, scheduler, buffers, and requantizer.
-// Buffers have fixed roles, as in a TPU:
-//   A 0-3  activations and loop-back results; the host writes them on s_axis_a and reads them
-//   W 4-5  weights; the host writes them on s_axis_w
-//   R 6-7  results; the host reads them with read commands on s_axis_a, data on m_axis
-// Activations enter the array from the east edge, weights from the top, results leave at the bottom.
-// Jobs pick banks within each role for double buffering. The array has priority over host accesses.
-// i_clk clocks the data path and host ports; i_clk_io clocks the CSRs. Both clocks come from one divider.
+// APB4 accelerator with queued jobs, scheduler, buffers, and requantizer
+// A banks hold activations, W banks hold weights, and R banks hold results
+// Activations enter from the east, weights from the top, and results exit at the bottom
 `default_nettype none
 module array_top import array_pkg::*; #(
     // registers between requant and the A and R banks
     parameter int WB_STAGES = 1
 ) (
     input logic i_clk,
-    input logic i_clk_io,
+    input logic i_pclken,
     input logic i_rstn,
     input logic i_psel,
     input logic i_penable,
@@ -48,23 +43,22 @@ localparam int ARRAY_CAPTURE = 1;
 `endif
 localparam int ARRAY_LAT = p_total_lat + ARRAY_CAPTURE;
 
-logic rstn, rstn_io;
+logic rstn;
 
 reset_sync u_reset_sync (
     .i_clk(i_clk), .i_arstn(i_rstn), .o_rstn_sync(rstn)
 );
 
-reset_sync u_reset_sync_io (
-    .i_clk(i_clk_io), .i_arstn(i_rstn), .o_rstn_sync(rstn_io)
-);
+// CSRs. Their clock also runs in reset, which is synchronous.
+logic clk_csr;
+OPENROAD_CLKGATE #(.VT("L"), .X(8)) u_cg_csr (.CK(i_clk), .E(i_pclken | ~rstn), .GCK(clk_csr));
 
-// CSRs
 accelerator_pkg::accelerator__in_t hwif_in;
 accelerator_pkg::accelerator__out_t hwif_out;
 
 accelerator u_csr (
-    .clk(i_clk_io),
-    .rst(~rstn_io),
+    .clk(clk_csr),
+    .rst(~rstn),
     .s_apb_psel(i_psel),
     .s_apb_penable(i_penable),
     .s_apb_pwrite(i_pwrite),
@@ -79,11 +73,11 @@ accelerator u_csr (
     .hwif_out(hwif_out)
 );
 
-logic push_io, push;
+logic push_q, push;
 job_t job;
 
-always_ff @(posedge i_clk_io) begin
-    push_io <= rstn_io && hwif_out.job.rows_m1.swmod;
+always_ff @(posedge clk_csr) begin
+    push_q <= rstn && hwif_out.job.rows_m1.swmod;
 end
 
 assign job.rows_m1 = hwif_out.job.rows_m1.value;
@@ -144,18 +138,17 @@ array_scheduler #(.RQ_LAT(WB_LAT), .ARRAY_LAT(ARRAY_LAT)) u_scheduler (
 
 // Address errors: either host port, or a job outside the buffer roles.
 logic addr_err, addr_err_a, addr_err_w;
-logic [2:0] ev_io;
+logic [2:0] ev;
 assign addr_err = addr_err_a | addr_err_w | job_err;
 
 io_bridge #(.NEV(3)) u_bridge (
     .i_clk(i_clk),
     .i_rstn(rstn),
-    .i_clk_io(i_clk_io),
-    .i_rstn_io(rstn_io),
-    .i_push_io(push_io),
+    .i_en(i_pclken),
+    .i_push(push_q),
     .o_push(push),
     .i_ev({overflow, addr_err, done}),
-    .o_ev_io(ev_io)
+    .o_ev(ev)
 );
 
 logic status_busy_q, status_full_q;
@@ -177,9 +170,9 @@ assign hwif_in.status.busy.next = status_busy_q;
 assign hwif_in.status.full.next = status_full_q;
 assign hwif_in.status.queued.next = status_queued_q;
 assign hwif_in.status.jobs_done.next = jobs_done;
-assign hwif_in.events.done.hwset = ev_io[0];
-assign hwif_in.events.addr_err.hwset = ev_io[1];
-assign hwif_in.events.overflow.hwset = ev_io[2];
+assign hwif_in.events.done.hwset = ev[0];
+assign hwif_in.events.addr_err.hwset = ev[1];
+assign hwif_in.events.overflow.hwset = ev[2];
 assign o_irq = hwif_out.ctrl.irq_en.value
     & (hwif_out.events.done.value | hwif_out.events.addr_err.value | hwif_out.events.overflow.value);
 
