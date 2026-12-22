@@ -1,9 +1,16 @@
 /// Accelerator top level: APB4 CSRs, job queue, scheduler, buffers, and requantizer.
-// Jobs select weight, activation, and result buffers, allowing software to configure double buffering.
-// The array has priority over host accesses to the buffers.
-// i_clk clocks the data path and host port; i_clk_io clocks the CSRs. Both clocks come from one divider.
+// Buffers have fixed roles, as in a TPU:
+//   A 0-3  activations and loop-back results; the host writes them on s_axis_a and reads them
+//   W 4-5  weights; the host writes them on s_axis_w
+//   R 6-7  results; the host reads them with read commands on s_axis_a, data on m_axis
+// Activations enter the array from the east edge, weights from the top, results leave at the bottom.
+// Jobs pick banks within each role for double buffering. The array has priority over host accesses.
+// i_clk clocks the data path and host ports; i_clk_io clocks the CSRs. Both clocks come from one divider.
 `default_nettype none
-module array_top import array_pkg::*; (
+module array_top import array_pkg::*; #(
+    // registers between requant and the A and R banks
+    parameter int WB_STAGES = 1
+) (
     input logic i_clk,
     input logic i_clk_io,
     input logic i_rstn,
@@ -16,9 +23,12 @@ module array_top import array_pkg::*; (
     output logic o_pready,
     output logic [p_apb_data_w-1:0] o_prdata,
     output logic o_pslverr,
-    input logic [63:0] s_axis_tdata,
-    input logic s_axis_tvalid, s_axis_tlast,
-    output logic s_axis_tready,
+    input logic [63:0] s_axis_a_tdata,
+    input logic s_axis_a_tvalid, s_axis_a_tlast,
+    output logic s_axis_a_tready,
+    input logic [63:0] s_axis_w_tdata,
+    input logic s_axis_w_tvalid, s_axis_w_tlast,
+    output logic s_axis_w_tready,
     output logic [63:0] m_axis_tdata,
     output logic m_axis_tvalid, m_axis_tlast,
     input logic m_axis_tready,
@@ -30,6 +40,7 @@ localparam int ACC_W = p_ACC_W;
 localparam int NB = p_nbufs;
 localparam int RW = p_row_addr_w;
 localparam int RQ_LAT = p_rq_lat;
+localparam int WB_LAT = RQ_LAT + WB_STAGES;   // retirement to bank write
 `ifdef ARRAY_NO_CAPTURE
 localparam int ARRAY_CAPTURE = 0;
 `else
@@ -86,29 +97,32 @@ assign job.rq.shift = hwif_out.rq.shift.value;
 assign job.rq.zp = hwif_out.rq.zp.value;
 
 // Job scheduler
-logic overflow, full, busy, done;
+logic overflow, job_err, full, busy, done;
 logic [p_q_count_w-1:0] q_count;
 logic [7:0] jobs_done;
-logic [NB-1:0] hw_pend;
-logic [NB-1:0] r_pending;
-logic [NB-1:0] ld_sel, ld_oh, is_sel, r_sel, a_sel_oh;
+logic [p_a_bufs-1:0] hw_pend_a, is_sel, a_sel_oh;
+logic [p_w_bufs-1:0] hw_pend_w, ld_sel, ld_oh;
+logic [p_wb_bufs-1:0] r_pending, r_sel;
+logic [WB_LAT-1:0] wb_we;
 logic [RW-1:0] ld_row, is_row, r_row;
 logic [1:0] w_load;
 logic w_sel, a_advance, tile_advance, a_sel, rq_start;
 rq_t rq;
 
-array_scheduler #(.RQ_LAT(RQ_LAT), .ARRAY_LAT(ARRAY_LAT)) u_scheduler (
+array_scheduler #(.RQ_LAT(WB_LAT), .ARRAY_LAT(ARRAY_LAT)) u_scheduler (
     .i_clk(i_clk),
     .i_rstn(rstn),
     .i_push(push),
     .i_job(job),
     .o_overflow(overflow),
+    .o_job_err(job_err),
     .o_full(full),
     .o_q_count(q_count),
     .o_busy(busy),
     .o_done(done),
     .o_jobs_done(jobs_done),
-    .i_hw_pend(hw_pend),
+    .i_hw_pend_a(hw_pend_a),
+    .i_hw_pend_w(hw_pend_w),
     .o_r_pending(r_pending),
     .o_ld_sel(ld_sel),
     .o_ld_oh(ld_oh),
@@ -117,6 +131,7 @@ array_scheduler #(.RQ_LAT(RQ_LAT), .ARRAY_LAT(ARRAY_LAT)) u_scheduler (
     .o_is_row(is_row),
     .o_r_sel(r_sel),
     .o_r_row(r_row),
+    .o_wb_we(wb_we),
     .o_w_load(w_load),
     .o_w_sel(w_sel),
     .o_a_advance(a_advance),
@@ -127,8 +142,10 @@ array_scheduler #(.RQ_LAT(RQ_LAT), .ARRAY_LAT(ARRAY_LAT)) u_scheduler (
     .o_rq(rq)
 );
 
-logic addr_err;
+// Address errors: either host port, or a job outside the buffer roles.
+logic addr_err, addr_err_a, addr_err_w;
 logic [2:0] ev_io;
+assign addr_err = addr_err_a | addr_err_w | job_err;
 
 io_bridge #(.NEV(3)) u_bridge (
     .i_clk(i_clk),
@@ -166,33 +183,67 @@ assign hwif_in.events.overflow.hwset = ev_io[2];
 assign o_irq = hwif_out.ctrl.irq_en.value
     & (hwif_out.events.done.value | hwif_out.events.addr_err.value | hwif_out.events.overflow.value);
 
-// AXI Stream host port
-logic [NB-1:0] arr_use;
-logic [NB-1:0][p_row_w-1:0] rdata;
-logic [NB-1:0] h_wr_sel, h_rd_sel;
-logic [RW-1:0] h_wr_row, h_rd_row;
-logic [p_row_w-1:0] h_wr_data;
+// Host ports. u_host_a writes A banks and reads A and R banks; u_host_w writes W banks.
+// Each bank's grant depends only on that bank's array use and the port's own registers.
+logic [NB-1:0] arr_use, rd_block;
+logic [NB-1:0][p_row_w-1:0] rdata, host_rdata;
+logic [NB-1:0] ha_wr_sel, ha_rd_sel, ha_wr_pend, hw_wr_sel, hw_rd_sel, hw_wr_pend;
+logic [RW-1:0] ha_wr_row, ha_rd_row, hw_wr_row, hw_rd_row;
+logic [p_row_w-1:0] ha_wr_data, hw_wr_data;
+logic [63:0] hw_m_tdata;
+logic hw_m_tvalid, hw_m_tlast;
 
-axis_host u_host (
+// host reads wait for results bound for the bank
+assign rd_block = arr_use
+    | {r_pending[p_wb_bufs-1:p_a_bufs], {p_w_bufs{1'b0}}, r_pending[p_a_bufs-1:0]};
+
+axis_host #(.WR_MASK(p_a_mask), .RD_MASK(p_a_mask | p_r_mask)) u_host_a (
     .i_clk(i_clk),
     .i_rstn(rstn),
-    .s_axis_tdata, .s_axis_tvalid, .s_axis_tlast, .s_axis_tready,
+    .s_axis_tdata(s_axis_a_tdata), .s_axis_tvalid(s_axis_a_tvalid),
+    .s_axis_tlast(s_axis_a_tlast), .s_axis_tready(s_axis_a_tready),
     .m_axis_tdata, .m_axis_tvalid, .m_axis_tlast, .m_axis_tready,
-    .o_addr_err(addr_err),
+    .o_addr_err(addr_err_a),
     .i_wr_block(arr_use),
-    .i_rd_block(arr_use | r_pending),
-    .o_wr_sel(h_wr_sel),
-    .o_wr_row(h_wr_row),
-    .o_wr_data(h_wr_data),
-    .o_rd_sel(h_rd_sel),
-    .o_rd_row(h_rd_row),
-    .i_rd_data(rdata),
-    .o_wr_pend(hw_pend)
+    .i_rd_block(rd_block),
+    .o_wr_sel(ha_wr_sel),
+    .o_wr_row(ha_wr_row),
+    .o_wr_data(ha_wr_data),
+    .o_rd_sel(ha_rd_sel),
+    .o_rd_row(ha_rd_row),
+    .i_rd_data(host_rdata),
+    .o_wr_pend(ha_wr_pend)
 );
 
-// Requantization. The scheduler writes each row back N + RQ_LAT cycles after rq_start.
+axis_host #(.WR_MASK(p_w_mask), .RD_MASK('0)) u_host_w (
+    .i_clk(i_clk),
+    .i_rstn(rstn),
+    .s_axis_tdata(s_axis_w_tdata), .s_axis_tvalid(s_axis_w_tvalid),
+    .s_axis_tlast(s_axis_w_tlast), .s_axis_tready(s_axis_w_tready),
+    .m_axis_tdata(hw_m_tdata), .m_axis_tvalid(hw_m_tvalid), .m_axis_tlast(hw_m_tlast), .m_axis_tready(1'b0),
+    .o_addr_err(addr_err_w),
+    .i_wr_block(arr_use),
+    .i_rd_block('0),
+    .o_wr_sel(hw_wr_sel),
+    .o_wr_row(hw_wr_row),
+    .o_wr_data(hw_wr_data),
+    .o_rd_sel(hw_rd_sel),
+    .o_rd_row(hw_rd_row),
+    .i_rd_data('0),
+    .o_wr_pend(hw_wr_pend)
+);
+
+assign hw_pend_a = ha_wr_pend[p_a_bufs-1:0];
+assign hw_pend_w = hw_wr_pend[p_w_base +: p_w_bufs];
+
+// Bits outside each port's banks, and the write-only port's read side, are constant.
+logic unused_host;
+assign unused_host = ^{ha_wr_sel, ha_wr_pend, ha_rd_sel, hw_wr_sel, hw_wr_pend, hw_rd_sel, hw_rd_row,
+                       hw_m_tdata, hw_m_tvalid, hw_m_tlast, wb_we};
+
+// Requantization. The scheduler writes each row back N + WB_LAT cycles after rq_start.
 logic [N*ACC_W-1:0] c_data;
-logic [p_row_w-1:0] res;
+logic [p_row_w-1:0] res, res_q;
 
 requant u_requant (
     .i_clk(i_clk),
@@ -203,73 +254,117 @@ requant u_requant (
     .o_res(res)
 );
 
-// Each buffer accepts at most one request per cycle and is clocked only when selected.
+// Write-back registers give requant's rows a cycle of wire to the A and R banks. Stage k loads
+// when the scheduler's write-back line holds the row k cycles after requant's output.
+localparam int WB_NC = WB_STAGES > 0 ? WB_STAGES : 1;
+for (genvar h = 0; h < 2; h++) begin : g_wb
+    logic [WB_NC-1:0] clk_s;
+    for (genvar k = 0; k < WB_NC; k++) begin : g_stage
+        if (k < WB_STAGES) begin : g_on
+            // 64 flops
+            OPENROAD_CLKGATE #(.VT("L"), .X(8)) u_cg (.CK(i_clk), .E(wb_we[RQ_LAT-1+k]), .GCK(clk_s[k]));
+        end else begin : g_off
+            assign clk_s[k] = 1'b0;
+        end
+    end
+    delay_line #(.W(p_row_w/2), .DEPTH(WB_STAGES)) u_res (
+        .i_clk(clk_s),
+        .i_d(res[h*p_row_w/2 +: p_row_w/2]),
+        .o_q(res_q[h*p_row_w/2 +: p_row_w/2])
+    );
+end
+
+// Buffers. Each takes at most one request per cycle and is clocked only when used. A bank's
+// address selects are registers; a host grant only enables it.
 for (genvar b = 0; b < NB; b++) begin : g_buf
-    logic use_ld, use_is, use_r, use_hw, use_hr, ce, clk_b;
+    logic ce, clk_b;
+    logic [3:0] req;
     logic [RW-1:0] addr;
 
-    assign use_ld = ld_sel[b];
-    assign use_is = is_sel[b];
-    assign use_r = r_sel[b];
-    assign use_hw = h_wr_sel[b];
-    assign use_hr = h_rd_sel[b];
-    assign arr_use[b] = use_ld | use_is | use_r;
-    assign ce = arr_use[b] | use_hw | use_hr;
+    // x5: drives one sram clock pin (25 fF)
+    OPENROAD_CLKGATE #(.VT("L"), .X(5)) u_cg (.CK(i_clk), .E(ce), .GCK(clk_b));
 
-    // Arbitration guarantees one-hot grants.
-    assign addr = ({RW{use_ld}} & ld_row) | ({RW{use_is}} & is_row)
-                | ({RW{use_r}} & r_row) | ({RW{use_hw}} & h_wr_row)
-                | ({RW{use_hr}} & h_rd_row);
+    if (b < p_w_base) begin : g_activation
+        // issue, write-back, host write, host read
+        logic use_is, use_r, use_hw, use_hr;
+        assign use_is = is_sel[b];
+        assign use_r = r_sel[b];
+        assign use_hw = ha_wr_sel[b];
+        assign use_hr = ha_rd_sel[b];
+        assign arr_use[b] = use_is | use_r;
+        assign req = {use_is, use_r, use_hw, use_hr};
+        // a pending host write takes the next free cycle; host reads wait for it
+        assign addr = use_is ? is_row : use_r ? r_row : ha_wr_pend[b] ? ha_wr_row : ha_rd_row;
+        assign host_rdata[b] = rdata[b];
 
-    OPENROAD_CLKGATE #(.VT("L")) u_cg (.CK(i_clk), .E(ce), .GCK(clk_b));
-
-    if (b < NB/2) begin : g_activation
         sram_wrap #(.USE_128X64(1'b1)) u_activation_sram (
             .i_clk(clk_b),
             .i_ce(ce),
             .i_we(use_r | use_hw),
             .i_addr(addr),
-            .i_wdata(use_r ? res : h_wr_data),
+            .i_wdata(use_r ? res_q : ha_wr_data),
             .o_rdata(rdata[b])
         );
-    end else if (b < (3*NB)/4) begin : g_weight
+    end else if (b < p_r_base) begin : g_weight
+        // weight load, host write
+        logic use_ld, use_hw;
+        assign use_ld = ld_sel[b - p_w_base];
+        assign use_hw = hw_wr_sel[b];
+        assign arr_use[b] = use_ld;
+        assign req = {use_ld, 1'b0, use_hw, 1'b0};
+        assign addr = use_ld ? ld_row : hw_wr_row;
+        assign host_rdata[b] = '0;
+
         sram_wrap u_weight_sram (
             .i_clk(clk_b),
             .i_ce(ce),
-            .i_we(use_r | use_hw),
+            .i_we(use_hw),
             .i_addr(addr),
-            .i_wdata(use_r ? res : h_wr_data),
+            .i_wdata(hw_wr_data),
             .o_rdata(rdata[b])
         );
     end else begin : g_result
+        // write-back, host read
+        logic use_r, use_hr;
+        assign use_r = r_sel[b - p_w_bufs];
+        assign use_hr = ha_rd_sel[b];
+        assign arr_use[b] = use_r;
+        assign req = {1'b0, use_r, 1'b0, use_hr};
+        assign addr = use_r ? r_row : ha_rd_row;
+        assign host_rdata[b] = rdata[b];
+
         sram_wrap u_result_sram (
             .i_clk(clk_b),
             .i_ce(ce),
-            .i_we(use_r | use_hw),
+            .i_we(use_r),
             .i_addr(addr),
-            .i_wdata(use_r ? res : h_wr_data),
+            .i_wdata(res_q),
             .o_rdata(rdata[b])
         );
     end
 
+    assign ce = |req;
+
 `ifndef SYNTHESIS
     always_ff @(posedge i_clk) begin
         if (rstn) begin
-            assert ($onehot0({use_ld, use_is, use_r, use_hw, use_hr}))
+            assert ($onehot0(req))
             else $error("buffer %0d: more than one request in a cycle", b);
         end
     end
 `endif
 end
 
-// Select weight and activation rows for the array.
+// Array operands: activations from the A banks, weights from the W banks.
 logic [p_row_w-1:0] w_data, a_data;
 always_comb begin
-    w_data = '0;
     a_data = '0;
-    for (int b = 0; b < NB; b++) begin
-        a_data |= rdata[b] & {p_row_w{a_sel_oh[b]}};
-        w_data = w_data | (rdata[b] & {p_row_w{ld_oh[b]}});
+    for (int i = 0; i < p_a_bufs; i++) begin
+        a_data |= rdata[i] & {p_row_w{a_sel_oh[i]}};
+    end
+    w_data = '0;
+    for (int i = 0; i < p_w_bufs; i++) begin
+        w_data |= rdata[p_w_base + i] & {p_row_w{ld_oh[i]}};
     end
 end
 

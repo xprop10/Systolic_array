@@ -2,6 +2,7 @@
 //   peakrdl regblock rtl/csr/accelerator.rdl -o rtl/csr --cpuif apb4-flat --addr-width 32 --err-if-bad-addr --err-if-bad-rw --rt-read-response
 //   peakrdl c-header rtl/csr/accelerator.rdl -o rtl/csr/accelerator.h
 // widths follow array_pkg.sv (16x16 array, 8 buffers x 64 rows, 4 weight slots, queue of 4)
+// buffer roles follow array_pkg.sv: A 0-3, W 4-5, R 6-7
 
 addrmap accelerator {
     name = "Systolic Array Accelerator";
@@ -28,11 +29,13 @@ addrmap accelerator {
         name = "Job";
         desc = "Each write queues one job: C[M x 16] = A[M x 16] * W[16 x 16], requantised
                 to INT8 with RQ as it is at the time of the write. Buffers are named by
-                index (0-7); a row is 16 INT8 values.";
+                index and have fixed roles: A 0-3 (activations, loop-back results), W 4-5
+                (weights), R 6-7 (results); a row is 16 INT8 values. A job naming a buffer
+                outside its role, or with r_buf = a_buf, is dropped and sets EVENTS.addr_err.";
         field { desc = "M - 1: rows of A and of C (M = 1..64).";                 sw = rw; hw = r; swmod; reset = 0; } rows_m1[5:0];
-        field { desc = "Buffer holding A in rows 0..M-1.";                       sw = rw; hw = r; reset = 0; } a_buf[10:8];
-        field { desc = "Buffer receiving C in rows 0..M-1.";                     sw = rw; hw = r; reset = 0; } r_buf[14:12];
-        field { desc = "Buffer holding W.";                                      sw = rw; hw = r; reset = 0; } w_buf[18:16];
+        field { desc = "A buffer (0-3) holding A in rows 0..M-1.";              sw = rw; hw = r; reset = 0; } a_buf[10:8];
+        field { desc = "A or R buffer (0-3, 6-7), not a_buf, receiving C.";     sw = rw; hw = r; reset = 0; } r_buf[14:12];
+        field { desc = "W buffer (4-5) holding W.";                              sw = rw; hw = r; reset = 0; } w_buf[18:16];
         field { desc = "W is rows 16*w_slot .. 16*w_slot+15 of w_buf; row k = W[k][*]."; sw = rw; hw = r; reset = 0; } w_slot[21:20];
         field { desc = "Keep the previous job's weights (no load; w_buf, w_slot unused)."; sw = rw; hw = r; reset = 0; } reuse_w[24:24];
     } job @ 0x08;
@@ -50,7 +53,7 @@ addrmap accelerator {
         name = "Events";
         desc = "Sticky flags; write 1 to clear.";
         field { desc = "A job finished.";                                                sw = rw; onwrite = woclr; hw = r; hwset; reset = 0; } done[0:0];
-        field { desc = "A host port request outside the buffer map was dropped (reads return 0)."; sw = rw; onwrite = woclr; hw = r; hwset; reset = 0; } addr_err[1:1];
+        field { desc = "A host port request outside its buffers, or a JOB outside the buffer roles, was dropped (reads return 0)."; sw = rw; onwrite = woclr; hw = r; hwset; reset = 0; } addr_err[1:1];
         field { desc = "A JOB write found the queue full and was dropped.";             sw = rw; onwrite = woclr; hw = r; hwset; reset = 0; } overflow[2:2];
     } events @ 0x10;
 };

@@ -21,6 +21,14 @@ localparam int p_buf_rows = p_sram_depth;
 localparam int p_row_addr_w = $clog2(p_buf_rows);
 localparam int p_nbufs = 8;
 localparam int p_buf_w = $clog2(p_nbufs);
+// Fixed buffer roles: A activations and loop-back results, W weights, R results.
+localparam int p_a_bufs = 4;
+localparam int p_w_bufs = 2;
+localparam int p_r_bufs = 2;
+localparam int p_w_base = p_a_bufs;
+localparam int p_r_base = p_a_bufs + p_w_bufs;
+localparam int p_wb_bufs = p_a_bufs + p_r_bufs;   // write-back targets, A then R
+localparam int p_wb_w = $clog2(p_wb_bufs);
 localparam int p_w_slots = p_buf_rows / p_N;
 localparam int p_slot_w = $clog2(p_w_slots);
 localparam int p_host_addr_w = $clog2(p_row_bytes) + p_row_addr_w + p_buf_w;
@@ -36,6 +44,10 @@ localparam int p_rq_pw = p_ACC_W + p_rq_half + 1;
 
 localparam int p_apb_addr_w = 32;
 localparam int p_apb_data_w = 32;
+
+localparam logic [p_nbufs-1:0] p_a_mask = p_nbufs'((1 << p_a_bufs) - 1);
+localparam logic [p_nbufs-1:0] p_w_mask = p_nbufs'(((1 << p_w_bufs) - 1) << p_w_base);
+localparam logic [p_nbufs-1:0] p_r_mask = p_nbufs'(((1 << p_r_bufs) - 1) << p_r_base);
 
 typedef struct packed {
     logic [p_rq_mult_w-1:0] mult;
@@ -63,6 +75,34 @@ typedef struct packed {
     logic [p_row_addr_w-1:0] rows_m1;
     rq_t rq;
 } job_t;
+
+function automatic logic is_a_buf(input logic [p_buf_w-1:0] b);
+    return p_a_mask[b];
+endfunction
+
+function automatic logic is_w_buf(input logic [p_buf_w-1:0] b);
+    return p_w_mask[b];
+endfunction
+
+function automatic logic is_r_buf(input logic [p_buf_w-1:0] b);
+    return p_r_mask[b];
+endfunction
+
+// An A or R bank's index among the write-back targets, and back.
+function automatic logic [p_wb_w-1:0] wb_index(input logic [p_buf_w-1:0] b);
+    return is_r_buf(b) ? p_wb_w'(b - p_buf_w'(p_w_bufs)) : p_wb_w'(b);
+endfunction
+
+function automatic logic [p_buf_w-1:0] wb_bank(input int i);
+    return i < p_a_bufs ? p_buf_w'(i) : p_buf_w'(i + p_w_bufs);
+endfunction
+
+// A job reads an A bank and writes another A or an R bank; it loads weights from a W bank unless
+// reuse_w. In place (r_buf = a_buf) its write-back would meet its own issue on the bank.
+function automatic logic job_valid(input logic [p_buf_w-1:0] a_buf, r_buf, w_buf, input logic reuse_w);
+    return is_a_buf(a_buf) && (is_a_buf(r_buf) || is_r_buf(r_buf)) && r_buf != a_buf
+        && (reuse_w || is_w_buf(w_buf));
+endfunction
 
 // Radix-4 Booth digit for w (-2 through 2): negate, multiply by one, or multiply by two.
 typedef struct packed {
