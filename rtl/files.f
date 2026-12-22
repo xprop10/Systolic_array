@@ -10,8 +10,10 @@ rtl/pe/pe.sv
 rtl/pe/pe_tile.sv
 rtl/array/systolic_array.sv
 rtl/memory/sram_wrap.sv
+rtl/control/read_link.sv
 rtl/control/axis_host.sv
 rtl/control/array_scheduler.sv
 rtl/requant/requant_pkg.sv
+rtl/requant/delay_ring.sv
 rtl/requant/requant.sv
 rtl/array_top.sv

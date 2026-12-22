@@ -116,10 +116,19 @@ if (READS) begin : g_read
     assign m_axis_tdata = high ? response[head][127:64] : response[head][63:0];
     assign pop = m_axis_tvalid && m_axis_tready;
 
-    always_comb begin
-        data = '0;
-        for (int b = 0; b < p_nbufs; b++)
-            data |= i_rd_data[b] & {p_row_w{rd_sel[b] & RD_MASK[b]}};
+    // One row bus passes every readable bank in order, and each bank merges its data beside its SRAM.
+    logic [p_row_w-1:0] bus [p_nbufs+1];
+    assign bus[0] = '0;
+    assign data = bus[p_nbufs];
+    for (genvar b = 0; b < p_nbufs; b++) begin : g_bank
+        if (RD_MASK[b]) begin : g_on
+            read_link #(.W(p_row_w)) u_link (
+                .i_bus(bus[b]), .i_sel(rd_sel[b]), .i_data(i_rd_data[b]), .o_bus(bus[b+1]));
+        end else begin : g_off
+            logic unused;
+            assign unused = ^{rd_sel[b], i_rd_data[b]};
+            assign bus[b+1] = bus[b];
+        end
     end
 
     always_ff @(posedge i_clk) begin

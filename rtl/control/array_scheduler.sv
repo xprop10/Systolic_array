@@ -1,10 +1,6 @@
 `default_nettype none
-// Job queue with three in-order stages that overlap consecutive jobs:
-//   load    N weight rows from a W bank into the free array bank (reuse_w keeps the current weights)
-//   issue   M activation rows from an A bank, one per cycle, tagged with the job's array bank
-//   retire  write result rows to an A or R bank, RQ_LAT cycles after they leave the array
-// A job outside the buffer roles is dropped (o_job_err). Issue waits for older results bound for
-// its A bank and for the host's pending row; new weights wait for the array bank to drain.
+// Three in-order stages overlap jobs: load weights, issue activations, retire results
+// Wait for bank conflicts to clear and drop jobs with invalid buffers
 module array_scheduler import array_pkg::*; #(
     // Retirement to bank write: requant and the write-back registers.
     parameter int RQ_LAT = p_rq_lat,
@@ -264,17 +260,20 @@ always_ff @(posedge i_clk) begin
     tile_idle_q <= !i_rstn || !(is_active || a_valid_q || (|vline[LAT-2:0]));
 end
 assign o_tile_advance = !tile_idle_q;
-// Column zero reaches its adder N cycles before the deskew exit. Read metadata there,
-// but keep retirement and buffer-hazard tracking at LAT.
+// Column zero reaches its adder N cycles before the deskew exit. Read metadata one cycle before
+// that and register it, so it can cross to requant at the far edge of the array. Retirement and
+// buffer-hazard tracking stay at LAT.
 logic retire;
 logic [AW-1:0] rq_index;
 logic [RW-1:0] rq_row;
+logic rq_next;
 assign o_rq_start = vline[LAT-N-1];
+assign rq_next = vline[LAT-N-2];
 always_ff @(posedge i_clk) begin
     if (!i_rstn) begin
         rq_index <= '0;
         rq_row <= '0;
-    end else if (o_rq_start) begin
+    end else if (rq_next) begin
         if (rq_row == q[rq_index].rows_m1) begin
             rq_index <= rq_index + 1'b1;
             rq_row <= '0;
@@ -285,7 +284,9 @@ end
 assign retire = vline[LAT-1];
 assign rt_i = AW'(rp);
 assign rt_last = retire && rt_row == q[rt_i].rows_m1;
-assign o_rq = q[rq_index].rq;
+always_ff @(posedge i_clk) begin
+    if (rq_next) o_rq <= q[rq_index].rq;
+end
 // Decode one cycle early so each SRAM sees only its own select bit.
 always_ff @(posedge i_clk) begin
     o_r_sel <= i_rstn && wb_we[RQ_LAT-2] ? p_wb_bufs'(1) << wb_index(wb_buf[RQ_LAT-2]) : '0;

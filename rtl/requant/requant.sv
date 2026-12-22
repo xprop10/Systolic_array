@@ -44,19 +44,9 @@ for (genvar j = 0; j < N+3; j++) begin : g_meta
     assign zeros[j+1] = zero_q;
 end
 
-// Delay slots on a diagonal consume the same row. Split every eight columns to limit each
-// clock gate to 64 byte-pipeline flops.
-logic [N-1:0] desk_clk [N/8];
-for (genvar b = 0; b < N/8; b++) begin : g_bank
-    for (genvar j = 0; j < N; j++) begin : g_age
-        if (j >= b*8) begin : g_used
-            OPENROAD_CLKGATE #(.VT("L"), .X(8)) u_cg (
-                .CK(i_clk), .E(age[p_rq_lat+j]), .GCK(desk_clk[b][j]));
-        end else begin : g_idle
-            assign desk_clk[b][j] = 1'b0;
-        end
-    end
-end
+// The byte rings step while any row is in flight.
+logic busy;
+assign busy = |age;
 
 for (genvar C = 0; C < N; C++) begin : g_col
     logic clk1, clk4, clk5;
@@ -142,9 +132,9 @@ for (genvar C = 0; C < N; C++) begin : g_col
         end
     end
 
-    delay_line #(.W(DW), .DEPTH(N-C)) u_bytes (
-        .i_clk(desk_clk[C/8][N-1:C]), .i_d(res5),
-        .o_q(o_res[C*DW +: DW])
+    delay_ring #(.W(DW), .DEPTH(N-C)) u_bytes (
+        .i_clk, .i_rstn, .i_step(busy), .i_we(age[p_rq_lat+C]),
+        .i_d(res5), .o_q(o_res[C*DW +: DW])
     );
 end
 
