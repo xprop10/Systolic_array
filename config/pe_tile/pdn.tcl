@@ -17,8 +17,10 @@ add_global_connection -net VSS -pin_pattern {^VSS$} -ground
 set_voltage_domain -name CORE -power VDD -ground VSS
 
 define_pdn_grid -name tile -voltage_domains CORE -pins M5
+
 add_pdn_stripe -grid tile -layer M1 -width 0.018 -pitch 0.54 -offset 0 -followpins
 add_pdn_stripe -grid tile -layer M2 -width 0.018 -pitch 0.54 -offset 0 -followpins
 add_pdn_stripe -grid tile -layer M5 -width $width -spacing $gap -pitch $pitch -offset $offset
+
 add_pdn_connect -grid tile -layers {M1 M2}
 add_pdn_connect -grid tile -layers {M2 M5}
