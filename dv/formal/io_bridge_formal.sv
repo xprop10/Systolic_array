@@ -1,5 +1,5 @@
-// io_bridge at i_clk_io = i_clk / K, edges aligned, two steps an i_clk cycle
-// push: one i_clk cycle per i_clk_io push, its first. events: each i_clk_io edge sees its period's
+// io_bridge at an apb period of K i_clk cycles, two steps an i_clk cycle
+// push: one i_clk cycle per csr push, the period's first. events: each enabled edge sees its period's
 module io_bridge_formal #(
     parameter K = 4
 ) (
@@ -10,9 +10,9 @@ module io_bridge_formal #(
 reg [7:0] ph = 0;
 reg [7:0] hist = 0;
 wire clk = !ph[0];
-wire clk_io = ph < K;
 wire mid = ph[0];
 wire last = ph == 2*K - 1;
+wire en = ph >= 2*K - 2;
 
 always @($global_clock) begin
     ph <= last ? 0 : ph + 1;
@@ -21,21 +21,20 @@ always @($global_clock) begin
     end
 end
 
-reg push_io = 0, ev = 0;
-always @(posedge clk_io) push_io <= push_in;
+reg push_q = 0, ev = 0;
+always @(posedge clk) if (en) push_q <= push_in;
 always @(posedge clk) ev <= ev_in;
 
-wire push, ev_io;
+wire push, ev_csr;
 
 io_bridge #(.NEV(1)) dut (
     .i_clk(clk),
     .i_rstn(1'b1),
-    .i_clk_io(clk_io),
-    .i_rstn_io(1'b1),
-    .i_push_io(push_io),
+    .i_en(en),
+    .i_push(push_q),
     .o_push(push),
     .i_ev(ev),
-    .o_ev_io(ev_io)
+    .o_ev(ev_csr)
 );
 
 wire [7:0] mask = (8'd1 << (K - 1)) - 1;
@@ -43,14 +42,10 @@ wire period = ev || |(hist & mask);
 
 always @* begin
     if (mid) begin
-        assert (push == (push_io && ph == 1));
+        assert (push == (push_q && ph == 1));
     end
-    if (last && K > 1) begin
-        assert (ev_io == period);
-    end
-    if (last && K == 1) begin
-        assert (!ev || ev_io);
-        assert (!ev_io || ev || hist[0]);
+    if (last) begin
+        assert (ev_csr == period);
     end
 end
 

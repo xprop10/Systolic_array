@@ -1,30 +1,30 @@
 # every bank, then array_top's ports: u_host_a writes A and reads A and R, u_host_w writes W
-read_slang rtl/array_pkg.sv rtl/control/axis_host.sv dv/formal/axis_host_formal.sv --top axis_host_formal
+read_slang rtl/array_pkg.sv rtl/control/read_link.sv rtl/control/axis_host.sv dv/formal/axis_host_formal.sv --top axis_host_formal
 prep -flatten -top axis_host_formal
 memory_map
 opt_clean
 sat -verify -seq 16 -set-init-zero -set-at 1 rstn 0 -prove ok 1
 design -reset
-read_slang rtl/array_pkg.sv rtl/control/axis_host.sv dv/formal/axis_host_formal.sv --top axis_host_formal -G WR_MASK=8'h0f -G RD_MASK=8'hcf
+read_slang rtl/array_pkg.sv rtl/control/read_link.sv rtl/control/axis_host.sv dv/formal/axis_host_formal.sv --top axis_host_formal -G WR_MASK=8'h0f -G RD_MASK=8'hcf
 prep -flatten -top axis_host_formal
 memory_map
 opt_clean
 sat -verify -seq 16 -set-init-zero -set-at 1 rstn 0 -prove ok 1
 design -reset
-read_slang rtl/array_pkg.sv rtl/control/axis_host.sv dv/formal/axis_host_formal.sv --top axis_host_formal -G WR_MASK=8'h30 -G RD_MASK=8'h00
+read_slang rtl/array_pkg.sv rtl/control/read_link.sv rtl/control/axis_host.sv dv/formal/axis_host_formal.sv --top axis_host_formal -G WR_MASK=8'h30 -G RD_MASK=8'h00
 prep -flatten -top axis_host_formal
 memory_map
 opt_clean
 sat -verify -seq 16 -set-init-zero -set-at 1 rstn 0 -prove ok 1
 design -reset
-read_slang rtl/array_pkg.sv rtl/control/axis_host.sv dv/formal/axis_host_formal.sv --top axis_roundtrip
+read_slang rtl/array_pkg.sv rtl/control/read_link.sv rtl/control/axis_host.sv dv/formal/axis_host_formal.sv --top axis_roundtrip
 prep -flatten -top axis_roundtrip
 memory_map
 opt_clean
 sat -verify -seq 12 -set-init-zero -prove ok 1
 design -reset
 # A banks only
-read_slang rtl/array_pkg.sv rtl/control/axis_host.sv dv/formal/axis_host_formal.sv --top axis_roundtrip -G WR_MASK=8'h0f -G RD_MASK=8'hcf
+read_slang rtl/array_pkg.sv rtl/control/read_link.sv rtl/control/axis_host.sv dv/formal/axis_host_formal.sv --top axis_roundtrip -G WR_MASK=8'h0f -G RD_MASK=8'hcf
 prep -flatten -top axis_roundtrip
 memory_map
 opt_clean

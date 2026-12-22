@@ -7,8 +7,35 @@ import cocotb
 from cocotb.triggers import Event, FallingEdge, ReadOnly, RisingEdge
 
 
+class ApbClock:
+    """Drives i_pclken, high in the i_clk cycle before each APB clock edge (every div cycles)."""
+
+    def __init__(self, dut, div: int):
+        self.dut, self.div = dut, div
+        dut.i_pclken.value = int(div == 1)
+        cocotb.start_soon(self._run())
+
+    async def _run(self):
+        n = 0
+        while True:
+            await FallingEdge(self.dut.i_clk)
+            n = (n + 1) % self.div
+            self.dut.i_pclken.value = int(n == 0)
+
+    async def edge(self, count: int = 1):
+        """The next count-th enabled i_clk edge."""
+        while count:
+            await RisingEdge(self.dut.i_clk)
+            count -= int(self.dut.i_pclken.value)
+
+    async def drive(self):
+        """The falling i_clk edge after the next APB clock edge."""
+        await self.edge()
+        await FallingEdge(self.dut.i_clk)
+
+
 class ApbMaster:
-    def __init__(self, dut, clock):
+    def __init__(self, dut, clock: ApbClock):
         self.dut, self.clock = dut, clock
         self._idle()
 
@@ -18,20 +45,20 @@ class ApbMaster:
 
     async def _transfer(self, addr: int, write: bool, data: int = 0, strb: int = 0xF) -> tuple[int, int]:
         d = self.dut
-        await FallingEdge(self.clock)                 # setup phase
+        await self.clock.drive()                     # setup phase
         d.i_psel.value = 1
         d.i_pwrite.value = int(write)
         d.i_paddr.value = addr & 0xFFFF_FFFF
         d.i_pwdata.value = data & 0xFFFF_FFFF
         d.i_pstrb.value = strb if write else 0
-        await FallingEdge(self.clock)                 # access phase
+        await self.clock.drive()                     # access phase
         d.i_penable.value = 1
         await ReadOnly()
         while not d.o_pready.value:
-            await FallingEdge(self.clock)
+            await self.clock.drive()
             await ReadOnly()
         result = int(d.o_prdata.value), int(d.o_pslverr.value)
-        await FallingEdge(self.clock)                 # transfer completed on the rising edge
+        await self.clock.drive()                     # transfer completed on the rising edge
         self._idle()
         return result
 

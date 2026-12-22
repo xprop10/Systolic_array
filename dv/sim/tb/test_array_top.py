@@ -13,10 +13,10 @@ from helpers.array_model import (
     Job, Rq, buf_addr, gemm_rq, pack_row, port_of, random_matrix, random_rq, status_jobs_done, status_queued,
     unpack_row,
 )
-from helpers.bfm import ApbMaster, HostPort
+from helpers.bfm import ApbClock, ApbMaster, HostPort
 
 CLK_NS = 10
-IO_DIV = int(os.environ.get("IO_DIV", 4))   # i_clk_io = i_clk / IO_DIV, edges aligned
+IO_DIV = int(os.environ.get("IO_DIV", 4))   # i_clk cycles per APB clock, i_pclken high in the last
 
 def _has_rtl_hierarchy() -> bool:
     try:
@@ -111,7 +111,7 @@ class Accel:
         return value
 
     async def events(self) -> int:
-        await ClockCycles(self.dut.i_clk_io, 2)      # let the last request's event reach the CSR
+        await self.apb.clock.edge(2)      # let the last request's event reach the CSR
         value, err = await self.apb.read(CSR_EVENTS)
         assert err == 0
         return value
@@ -130,12 +130,11 @@ class Accel:
 
 async def setup(dut) -> Accel:
     cocotb.start_soon(Clock(dut.i_clk, CLK_NS, unit="ns").start())
-    cocotb.start_soon(Clock(dut.i_clk_io, CLK_NS * IO_DIV, unit="ns").start())
-    apb, host = ApbMaster(dut, dut.i_clk_io), HostPort(dut, dut.i_clk, port_of)
+    apb, host = ApbMaster(dut, ApbClock(dut, IO_DIV)), HostPort(dut, dut.i_clk, port_of)
     dut.i_rstn.value = 0
     await Timer(35, unit="ns")
     dut.i_rstn.value = 1
-    await ClockCycles(dut.i_clk_io, 4)
+    await apb.clock.edge(4)
     return Accel(dut, apb, host)
 
 
@@ -428,7 +427,7 @@ async def queue_overflow_and_irq(dut):
     assert status_jobs_done(status) == QUEUE and status_queued(status) == 0
     assert await acc.apb.read(CSR_EVENTS) == (EV_OVERFLOW | EV_DONE, 0)
     assert await acc.apb.write(CSR_EVENTS, EV_OVERFLOW | EV_DONE) == 0
-    await RisingEdge(dut.i_clk_io)
+    await acc.apb.clock.edge()
     assert dut.o_irq.value == 0
 
 
@@ -457,7 +456,7 @@ async def reset_mid_job(dut):
     dut.i_rstn.value = 0 # async assert
     await Timer(1, unit="ns")
     dut.i_rstn.value = 1
-    await ClockCycles(dut.i_clk_io, 4)
+    await acc.apb.clock.edge(4)
     assert await acc.status() == 0
     assert dut.s_axis_a_tready.value == 1 and dut.s_axis_w_tready.value == 1 and dut.m_axis_tvalid.value == 0
     acc.rq = None                                     # CSRs are back at reset values
@@ -514,9 +513,9 @@ async def axis_reset_and_boundary(dut):
     await acc.host.w.send([(w_end, 0), (42, 0)])
     await FallingEdge(dut.i_clk)
     dut.i_rstn.value = 0
-    await ClockCycles(dut.i_clk_io, 3)
+    await acc.apb.clock.edge(3)
     dut.i_rstn.value = 1
-    await ClockCycles(dut.i_clk_io, 4)
+    await acc.apb.clock.edge(4)
     assert await acc.host.read([0]) == [17]
     assert not await acc.events() & EV_ADDR_ERR
 
