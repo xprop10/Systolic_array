@@ -8,6 +8,7 @@ cocotb benches on Verilator.
   dv/sim/run.py --gl CELLS a.v b.v     test_array_top on gate-level netlists, CELLS = stdcell models dir
 """
 import argparse
+import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -16,10 +17,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build" / "sim"
 CLKGATE = ROOT / "dv" / "sim" / "openroad_clkgate.sv"
-SRAM = [ROOT / "ip" / "fakeram" / "generated" / "sram_sp_64x64" / "sram_sp_64x64.v",
-        ROOT / "ip" / "fakeram" / "generated" / "sram_sp_128x64" / "sram_sp_128x64.v"]
+SRAM = [ROOT / "ip" / "fakeram" / f"sram_sp_128x64{suffix}.v" for suffix in ("", "_b4")]
+# name: (top, defines[, parameters]); axis_host_a and axis_host_w use array_top's port masks
 RUNS = {
     "axis_host": ("axis_host", {}),
+    "axis_host_a": ("axis_host", {}, {"WR_MASK": 0x0F, "RD_MASK": 0xCF}),
+    "axis_host_w": ("axis_host", {}, {"WR_MASK": 0x30, "RD_MASK": 0x00}),
     "pe": ("pe", {}),
     "systolic_array": ("systolic_array", {}),
     "array_top": ("array_top", {}),
@@ -37,8 +40,8 @@ def rtl_files():
     return [ROOT / line for line in lines if line]
 
 
-def simulate(name, top, defines, sources, waves=False, build_jobs=4):
-    """Build and run one bench; True when every test passed."""
+def simulate(name, top, defines, sources, waves=False, build_jobs=4, parameters=None):
+    """Build and run one bench; True when every test passed. Parameters are also in the bench's env."""
     import cocotb_tools.runner as cr
     sys.path[:0] = [str(ROOT / "dv" / "sim" / "tb"), str(ROOT / "dv" / "sim")]  # the runner hands sys.path to the bench
     cr.MAX_PARALLEL_BUILD_JOBS = build_jobs
@@ -48,19 +51,36 @@ def simulate(name, top, defines, sources, waves=False, build_jobs=4):
     args = ["--timing", "--assert", "-Wno-fatal"]
     if not waves and top in ("array_top", "systolic_array"):
         args.extend(["--no-public-flat-rw", "--public-depth", "1"])
-    runner.build(sources=sources, hdl_toplevel=top, defines=defines, build_dir=build, waves=waves,
-                 build_args=args)
+    parameters = parameters or {}
+    runner.build(sources=sources, hdl_toplevel=top, defines=defines, parameters=parameters, build_dir=build,
+                 waves=waves, build_args=args)
     runner.test(test_module=f"test_{top}", hdl_toplevel=top, build_dir=build, waves=waves,
-                extra_env={k: str(v) for k, v in defines.items()})
+                extra_env={k: str(v) for k, v in (defines | parameters).items()})
     tests, failed = cr.get_results(build / "results.xml")
     return tests > 0 and failed == 0
+
+
+def build_flags(name, extra):
+    """Defines for one run: extra, plus ARRAY_NO_CAPTURE for array_top unless ARRAY_CAPTURE=1."""
+    flags = dict(extra)
+    if RUNS[name][0] == "array_top":
+        capture = os.environ.get("ARRAY_CAPTURE", "0")
+        if capture not in ("0", "1"):
+            sys.exit("ARRAY_CAPTURE must be 0 or 1")
+        if capture == "0":
+            flags.setdefault("ARRAY_NO_CAPTURE", "1")
+    return flags
+
+
+def build_name(name, flags):
+    return name + "".join(f".{k}-{v}" for k, v in flags.items())
 
 
 def summary(name):
     """'TESTS=n PASS=p FAIL=f' from the run's results.xml."""
     from cocotb_tools.runner import get_results
     try:
-        tests, failed = get_results(BUILD / name / "results.xml")
+        tests, failed = get_results(BUILD / build_name(name, build_flags(name, {})) / "results.xml")
     except Exception:
         return None
     return f"TESTS={tests} PASS={tests - failed} FAIL={failed}"
@@ -107,9 +127,10 @@ def main():
     for name in a.runs:
         if name not in RUNS:
             p.error(f"unknown run {name}; runs: {' '.join(RUNS)}")
-        top, defines = RUNS[name]
-        build_name = name + "".join(f".{k}-{v}" for k, v in extra.items())
-        ok &= simulate(build_name, top, defines | extra, rtl_files() + [CLKGATE, *SRAM], a.waves)
+        top, defines, *parameters = RUNS[name]
+        flags = build_flags(name, extra)
+        ok &= simulate(build_name(name, flags), top, defines | flags, rtl_files() + [CLKGATE, *SRAM], a.waves,
+                       parameters=parameters[0] if parameters else None)
     return ok
 
 

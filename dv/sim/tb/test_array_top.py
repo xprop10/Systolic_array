@@ -1,4 +1,4 @@
-# array_top integration: CSRs, host buffer port, job queue, requant, util
+# array_top integration: CSRs, host buffer ports, buffer roles, job queue, requant, util
 import os
 import random
 
@@ -8,9 +8,10 @@ from cocotb.triggers import ClockCycles, Event, FallingEdge, ReadOnly, RisingEdg
 from cocotb.utils import get_sim_time
 
 from helpers.array_model import (
-    BUF_ROWS, CSR_CTRL, CSR_EVENTS, CSR_JOB, CSR_RQ, CSR_STATUS, CTRL_IRQ_EN, EV_ADDR_ERR, EV_DONE,
-    EV_OVERFLOW, HOST_ADDR_W, N, NBUFS, QUEUE, RQ_RESET, STATUS_BUSY, STATUS_FULL, W_SLOTS, Job, Rq,
-    buf_addr, gemm_rq, pack_row, random_matrix, random_rq, status_jobs_done, status_queued, unpack_row,
+    A_BUFS, BUF_ROWS, CSR_CTRL, CSR_EVENTS, CSR_JOB, CSR_RQ, CSR_STATUS, CTRL_IRQ_EN, EV_ADDR_ERR, EV_DONE,
+    EV_OVERFLOW, HOST_ADDR_W, N, NBUFS, QUEUE, R_BUFS, RQ_RESET, STATUS_BUSY, STATUS_FULL, W_BUFS, W_SLOTS,
+    Job, Rq, buf_addr, gemm_rq, pack_row, port_of, random_matrix, random_rq, status_jobs_done, status_queued,
+    unpack_row,
 )
 from helpers.bfm import ApbMaster, HostPort
 
@@ -53,18 +54,41 @@ class FeedProbe:
         return [(i + 1, b - a - 1) for i, (a, b) in enumerate(zip(self.cycles, self.cycles[1:])) if b - a > 1]
 
 
+class BankProbe:
+    """Cycles in which each A bank is read by issue or written by write-back (RTL hierarchy only)."""
+
+    def __init__(self, dut):
+        self.reads: dict[int, list[int]] = {b: [] for b in A_BUFS}
+        self.writes: dict[int, list[int]] = {b: [] for b in A_BUFS}
+        self.active = _has_rtl_hierarchy()
+        if self.active:
+            cocotb.start_soon(self._run(dut))
+
+    async def _run(self, dut):
+        while True:
+            await RisingEdge(dut.i_clk)
+            await ReadOnly()
+            is_sel, r_sel = int(dut.is_sel.value), int(dut.r_sel.value)   # r_sel bit b is A bank b
+            for b in A_BUFS:
+                if is_sel >> b & 1:
+                    self.reads[b].append(now_cycles())
+                if r_sel >> b & 1:
+                    self.writes[b].append(now_cycles())
+
+
 class Accel:
     def __init__(self, dut, apb: ApbMaster, host: HostPort):
         self.dut, self.apb, self.host = dut, apb, host
         self.rq = Rq()
 
-    async def write_matrix(self, buf: int, matrix, row0: int = 0):
-        await self.host.write((buf_addr(buf, row0 + r), pack_row(v)) for r, v in enumerate(matrix))
+    async def write_matrix(self, buf: int, matrix, row0: int = 0, port: str | None = None):
+        """On port, or on the port that owns buf."""
+        await self.host.write(((buf_addr(buf, row0 + r), pack_row(v)) for r, v in enumerate(matrix)), port)
 
-    async def write_weights(self, buf: int, slot: int, w):
-        await self.write_matrix(buf, w, slot * N)
+    async def write_weights(self, buf: int, slot: int, w, port: str | None = None):
+        await self.write_matrix(buf, w, slot * N, port)
 
-    async def load_slots(self, rng, buf: int = 0):
+    async def load_slots(self, rng, buf: int = W_BUFS[0]):
         """random weights into every slot of buf, returned."""
         slots = [random_matrix(rng, N) for _ in range(W_SLOTS)]
         for s, w in enumerate(slots):
@@ -75,6 +99,7 @@ class Accel:
         return [unpack_row(x) for x in await self.host.read(buf_addr(buf, r) for r in range(rows))]
 
     async def push(self, job: Job, rq: Rq | None = None):
+        assert job.valid(), job
         if rq is not None and rq != self.rq:
             assert await self.apb.write(CSR_RQ, rq.word()) == 0
             self.rq = rq
@@ -84,6 +109,17 @@ class Accel:
         value, err = await self.apb.read(CSR_STATUS)
         assert err == 0
         return value
+
+    async def events(self) -> int:
+        await ClockCycles(self.dut.i_clk_io, 2)      # let the last request's event reach the CSR
+        value, err = await self.apb.read(CSR_EVENTS)
+        assert err == 0
+        return value
+
+    async def take_addr_err(self, what: str):
+        """Expect EVENTS.addr_err, then clear it."""
+        assert await self.events() & EV_ADDR_ERR, f"no addr_err: {what}"
+        assert await self.apb.write(CSR_EVENTS, EV_ADDR_ERR) == 0
 
     async def wait_idle(self, timeout: int = 5000):
         for _ in range(timeout):
@@ -95,7 +131,7 @@ class Accel:
 async def setup(dut) -> Accel:
     cocotb.start_soon(Clock(dut.i_clk, CLK_NS, unit="ns").start())
     cocotb.start_soon(Clock(dut.i_clk_io, CLK_NS * IO_DIV, unit="ns").start())
-    apb, host = ApbMaster(dut, dut.i_clk_io), HostPort(dut, dut.i_clk)
+    apb, host = ApbMaster(dut, dut.i_clk_io), HostPort(dut, dut.i_clk, port_of)
     dut.i_rstn.value = 0
     await Timer(35, unit="ns")
     dut.i_rstn.value = 1
@@ -126,16 +162,19 @@ async def csr_map(dut):
 async def host_port_map_and_errors(dut):
     acc = await setup(dut)
     rng = random.Random(1)
-    data = {(b, r): rng.getrandbits(8 * N) for b in range(NBUFS) for r in (0, 1, BUF_ROWS - 1)}
+    data = {(b, r): rng.getrandbits(8 * N) for b in A_BUFS for r in (0, 1, BUF_ROWS - 1)}
     await acc.host.write((buf_addr(b, r), v) for (b, r), v in data.items())
     got = await acc.host.read(buf_addr(b, r) for b, r in data)
     assert got == list(data.values())
 
     bad = [1 << HOST_ADDR_W, buf_addr(1, 0) | 4, 0x8000_0000 | buf_addr(1, 0)]   # beyond the map, offset, high bit
     assert await acc.apb.read(CSR_EVENTS) == (0, 0)
-    await acc.host.write((a, (1 << (8 * N)) - 1) for a in bad)
+    await acc.host.write(((a, (1 << (8 * N)) - 1) for a in bad), "a")
     assert await acc.host.read(bad) == [0] * len(bad)
     assert await acc.apb.read(CSR_EVENTS) == (EV_ADDR_ERR, 0)
+    assert await acc.apb.write(CSR_EVENTS, EV_ADDR_ERR) == 0
+    await acc.host.write(((a, (1 << (8 * N)) - 1) for a in bad), "w")
+    await acc.take_addr_err("bad header on s_axis_w")
     assert await acc.host.read([buf_addr(0, 0), buf_addr(1, 0)]) == [data[(0, 0)], data[(1, 0)]], "no aliasing"
     assert await acc.apb.write(CSR_EVENTS, EV_ADDR_ERR) == 0
     assert await acc.apb.read(CSR_EVENTS) == (0, 0)
@@ -174,7 +213,7 @@ async def stalled_write_head(dut):
     acc = await setup(dut)
     rng = random.Random(91)
     w, a = random_matrix(rng, N), random_matrix(rng, BUF_ROWS)
-    await acc.write_weights(0, 0, w)
+    await acc.write_weights(W_BUFS[0], 0, w)
     await acc.write_matrix(1, a)
     rq = Rq(65535, 31, -128)
     await acc.push(Job(BUF_ROWS, a_buf=1, r_buf=2), rq)
@@ -184,11 +223,11 @@ async def stalled_write_head(dut):
             break
     else:
         raise AssertionError("activation issue never started")
-    beats = [(buf_addr(b, 0), rng.getrandbits(8 * N)) for b in (1, 3, 4)]
+    beats = [(buf_addr(b, 0), rng.getrandbits(8 * N)) for b in (1, 3, 0)]
     writer = cocotb.start_soon(acc.host.write(beats))
     await ClockCycles(dut.i_clk, 6)
-    assert int(dut.s_axis_tready.value) == 0
-    assert int(dut.hw_pend.value) == (1 << 1)
+    assert int(dut.s_axis_a_tready.value) == 0
+    assert int(dut.hw_pend_a.value) == (1 << 1)
     await writer
     assert await acc.host.read(addr for addr, _ in beats) == [word for _, word in beats]
     assert await acc.read_matrix(2, BUF_ROWS) == gemm_rq(a, w, rq)
@@ -200,24 +239,24 @@ async def gemm_jobs(dut):
     rng = random.Random(3)
     slots = await acc.load_slots(rng)
     small = [[rng.randint(-3, 3) for _ in range(N)] for _ in range(N)]
-    await acc.write_weights(7, 0, small)
+    await acc.write_weights(W_BUFS[1], 0, small)
 
     cases = [  # (rows, w_buf, w_slot, reuse_w, rq, activations)
-        (1, 0, 0, False, Rq(), None),                                        # identity: saturates
-        (8, 7, 0, False, Rq(), [[rng.randint(-3, 3) for _ in range(N)] for _ in range(8)]),  # identity, in range
-        (5, 0, 1, False, random_rq(rng), None),
-        (N, 0, 2, False, Rq(mult=1, shift=1), None),                         # round half up
-        (BUF_ROWS, 0, 3, False, random_rq(rng), None),
-        (7, 0, 3, True, Rq(mult=0xFFFF, shift=31, zp=-128), None),           # reuse slot 3's weights
-        (3, 0, 3, True, Rq(mult=0xFFFF, shift=12, zp=127), None),
-        (2, 0, 1, False, Rq(mult=0, shift=0, zp=-7), None),
+        (1, W_BUFS[0], 0, False, Rq(), None),                                # identity: saturates
+        (8, W_BUFS[1], 0, False, Rq(), [[rng.randint(-3, 3) for _ in range(N)] for _ in range(8)]),  # in range
+        (5, W_BUFS[0], 1, False, random_rq(rng), None),
+        (N, W_BUFS[0], 2, False, Rq(mult=1, shift=1), None),                 # round half up
+        (BUF_ROWS, W_BUFS[0], 3, False, random_rq(rng), None),
+        (7, W_BUFS[0], 3, True, Rq(mult=0xFFFF, shift=31, zp=-128), None),   # reuse slot 3's weights
+        (3, W_BUFS[0], 3, True, Rq(mult=0xFFFF, shift=12, zp=127), None),
+        (2, W_BUFS[0], 1, False, Rq(mult=0, shift=0, zp=-7), None),
     ]
     weights = None
     for i, (rows, w_buf, w_slot, reuse, rq, acts) in enumerate(cases):
         acts = acts or random_matrix(rng, rows)
         if not reuse:
-            weights = small if w_buf == 7 else slots[w_slot]
-        a_buf, r_buf = 1 + i % 3, 4 + i % 3
+            weights = small if w_buf == W_BUFS[1] else slots[w_slot]
+        a_buf, r_buf = A_BUFS[i % 4], (R_BUFS[0], R_BUFS[1], A_BUFS[(i + 1) % 4])[i % 3]
         await acc.write_matrix(a_buf, acts)
         await acc.push(Job(rows, a_buf, r_buf, w_buf, w_slot, reuse), rq)
         got = await acc.read_matrix(r_buf, rows)        # waits for the job's results
@@ -261,7 +300,7 @@ async def run_stream(acc: Accel, jobs, acts, rq: Rq, weights_of, preloaded=None)
         for j, job in enumerate(jobs):
             await pushed[j].wait()
             header = buf_addr(job.r_buf, 0) | ((job.rows-1) << 32)
-            await acc.host.tx.send([(header, 1)])
+            await acc.host.a.send([(header, 1)])
 
     async def reader():
         for j, job in enumerate(jobs):
@@ -292,18 +331,22 @@ def log_util(dut, what: str, probe: FeedProbe):
 
 @cocotb.test()
 async def stream_triple_buffered(dut):
+    """A rotating over the four A banks, results over the two R banks, weights from both W banks."""
     acc = await setup(dut)
     probe = FeedProbe(dut)
     rng = random.Random(4)
     m, n_jobs = BUF_ROWS, 12
-    slots = await acc.load_slots(rng)
-    jobs, slot_of = [], []
+    slots = {}
+    for b in W_BUFS:
+        slots[b] = await acc.load_slots(rng, b)
+    jobs, src_of = [], []
     for j in range(n_jobs):
         reuse = j % 3 == 2
-        slot_of.append(slot_of[-1] if reuse else j % W_SLOTS)
-        jobs.append(Job(m, a_buf=1 + j % 4, r_buf=5 + j % 3, w_buf=0, w_slot=slot_of[-1], reuse_w=reuse))
+        src_of.append(src_of[-1] if reuse else (W_BUFS[j % 2], j % W_SLOTS))
+        jobs.append(Job(m, a_buf=A_BUFS[j % 4], r_buf=R_BUFS[j % 2],
+                        w_buf=src_of[-1][0], w_slot=src_of[-1][1], reuse_w=reuse))
     acts = [random_matrix(rng, m) for _ in jobs]
-    await run_stream(acc, jobs, acts, random_rq(rng), lambda j: slots[slot_of[j]])
+    await run_stream(acc, jobs, acts, random_rq(rng), lambda j: slots[src_of[j][0]][src_of[j][1]])
     log_util(dut, f"{n_jobs} jobs x {m} rows, fresh A each, new W on 2 of 3", probe)
 
 
@@ -314,29 +357,49 @@ async def n_tiling_utilisation(dut):
     probe = FeedProbe(dut)
     rng = random.Random(5)
     m = BUF_ROWS
-    slots = await acc.load_slots(rng)
+    slots = {}
+    for b in W_BUFS:
+        slots[b] = await acc.load_slots(rng, b)
     a = random_matrix(rng, m)
-    await acc.write_matrix(1, a)
-    jobs = [Job(m, a_buf=1, r_buf=2 + j % 6, w_buf=0, w_slot=j % W_SLOTS) for j in range(2 * W_SLOTS)]
+    await acc.write_matrix(A_BUFS[0], a)
+    outs = (*A_BUFS[1:], *R_BUFS)
+    src = [(W_BUFS[(j // W_SLOTS) % 2], j % W_SLOTS) for j in range(2 * W_SLOTS)]
+    jobs = [Job(m, a_buf=A_BUFS[0], r_buf=outs[j % len(outs)], w_buf=b, w_slot=s) for j, (b, s) in enumerate(src)]
     await run_stream(acc, jobs, [None] * len(jobs), Rq(mult=1, shift=8),
-                     lambda j: slots[j % W_SLOTS], preloaded={1: a})
+                     lambda j: slots[src[j][0]][src[j][1]], preloaded={A_BUFS[0]: a})
     log_util(dut, f"{len(jobs)} jobs x {m} rows, shared A, new W every job", probe)
 
 
 @cocotb.test()
 async def chained_layers(dut):
+    """Loop-back: each layer writes the A bank the next one reads, A0 -> A1 -> A2 -> A3 -> R6, all
+    queued at once. A layer's issue must wait for the previous layer's last write-back."""
     acc = await setup(dut)
     rng = random.Random(6)
-    x, w1, w2 = random_matrix(rng, BUF_ROWS), random_matrix(rng, N), random_matrix(rng, N)
-    rq1, rq2 = random_rq(rng), random_rq(rng)
-    await acc.write_weights(0, 0, w1)
-    await acc.write_weights(0, 1, w2)
-    await acc.write_matrix(1, x)
-    await acc.push(Job(BUF_ROWS, a_buf=1, r_buf=2, w_buf=0, w_slot=0), rq1)
-    await acc.push(Job(BUF_ROWS, a_buf=2, r_buf=3, w_buf=0, w_slot=1), rq2)
-    y1 = gemm_rq(x, w1, rq1)
-    assert await acc.read_matrix(3, BUF_ROWS) == gemm_rq(y1, w2, rq2)
-    assert await acc.read_matrix(2, BUF_ROWS) == y1
+    chain = [*A_BUFS, R_BUFS[0]]
+    layers = len(chain) - 1
+    assert layers <= QUEUE
+    x = random_matrix(rng, BUF_ROWS)
+    ws = [random_matrix(rng, N) for _ in range(layers)]
+    rqs = [random_rq(rng) for _ in range(layers)]
+    for i, w in enumerate(ws):
+        await acc.write_weights(W_BUFS[i % 2], i // 2, w)
+    await acc.write_matrix(chain[0], x)
+    probe = BankProbe(dut)
+    for i in range(layers):
+        await acc.push(Job(BUF_ROWS, a_buf=chain[i], r_buf=chain[i + 1], w_buf=W_BUFS[i % 2], w_slot=i // 2), rqs[i])
+    ys = [x]
+    for i in range(layers):
+        ys.append(gemm_rq(ys[-1], ws[i], rqs[i]))
+    assert await acc.read_matrix(chain[-1], BUF_ROWS) == ys[-1]
+    for i in range(1, layers):
+        assert await acc.read_matrix(chain[i], BUF_ROWS) == ys[i], f"layer {i} output in A{chain[i]}"
+    if probe.active:
+        for b in chain[1:-1]:
+            writes, reads = probe.writes[b], probe.reads[b]
+            assert len(writes) == len(reads) == BUF_ROWS, (b, len(writes), len(reads))
+            dut._log.info(f"A{b}: written cycles {writes[0]}-{writes[-1]}, read cycles {reads[0]}-{reads[-1]}")
+            assert reads[0] > writes[-1], f"A{b} read before its last loop-back write"
 
 
 @cocotb.test()
@@ -344,21 +407,22 @@ async def queue_overflow_and_irq(dut):
     acc = await setup(dut)
     rng = random.Random(7)
     w, a = random_matrix(rng, N), random_matrix(rng, BUF_ROWS)
-    await acc.write_weights(0, 0, w)
+    await acc.write_weights(W_BUFS[0], 0, w)
     await acc.write_matrix(1, a)
     assert await acc.apb.write(CSR_CTRL, CTRL_IRQ_EN) == 0
     rq = random_rq(rng)
+    outs = (A_BUFS[2], A_BUFS[3], R_BUFS[0], R_BUFS[1])
     for j in range(QUEUE):
-        await acc.push(Job(BUF_ROWS, a_buf=1, r_buf=2 + j, w_buf=0, w_slot=0, reuse_w=j > 0), rq)
+        await acc.push(Job(BUF_ROWS, a_buf=1, r_buf=outs[j], w_slot=0, reuse_w=j > 0), rq)
     status = await acc.status()
     assert status & STATUS_FULL and status_queued(status) == QUEUE, f"STATUS={status:#x}"
     assert dut.o_irq.value == 0
-    await acc.push(Job(1, a_buf=1, r_buf=6, w_buf=0, w_slot=0))
+    await acc.push(Job(1, a_buf=1, r_buf=R_BUFS[0], w_slot=0))
     assert await acc.apb.read(CSR_EVENTS) == (EV_OVERFLOW, 0)
     assert dut.o_irq.value == 1
     exp = gemm_rq(a, w, rq)
     for j in range(QUEUE):
-        assert await acc.read_matrix(2 + j, BUF_ROWS) == exp, f"job {j}"
+        assert await acc.read_matrix(outs[j], BUF_ROWS) == exp, f"job {j}"
     await acc.wait_idle()
     status = await acc.status()
     assert status_jobs_done(status) == QUEUE and status_queued(status) == 0
@@ -373,13 +437,13 @@ async def ordering(dut):
     acc = await setup(dut)
     rng = random.Random(8)
     w0, w1, a = random_matrix(rng, N), random_matrix(rng, N), random_matrix(rng, BUF_ROWS)
-    await acc.write_weights(0, 0, w0)
+    await acc.write_weights(W_BUFS[0], 0, w0)
     await acc.write_matrix(1, a)
     await acc.host.write((buf_addr(2, r), 0x5A5A) for r in range(BUF_ROWS))   # stale marker
     rq = random_rq(rng)
-    await acc.push(Job(BUF_ROWS, a_buf=1, r_buf=2, w_buf=0, w_slot=0), rq)
-    await acc.write_weights(0, 1, w1)
-    await acc.push(Job(BUF_ROWS, a_buf=1, r_buf=3, w_buf=0, w_slot=1), rq)
+    await acc.push(Job(BUF_ROWS, a_buf=1, r_buf=2, w_buf=W_BUFS[0], w_slot=0), rq)
+    await acc.write_weights(W_BUFS[0], 1, w1)
+    await acc.push(Job(BUF_ROWS, a_buf=1, r_buf=3, w_buf=W_BUFS[0], w_slot=1), rq)
     assert await acc.read_matrix(2, BUF_ROWS) == gemm_rq(a, w0, rq)
     assert await acc.read_matrix(3, BUF_ROWS) == gemm_rq(a, w1, rq)
 
@@ -395,7 +459,7 @@ async def reset_mid_job(dut):
     dut.i_rstn.value = 1
     await ClockCycles(dut.i_clk_io, 4)
     assert await acc.status() == 0
-    assert dut.s_axis_tready.value == 1 and dut.m_axis_tvalid.value == 0
+    assert dut.s_axis_a_tready.value == 1 and dut.s_axis_w_tready.value == 1 and dut.m_axis_tvalid.value == 0
     acc.rq = None                                     # CSRs are back at reset values
     await acc.push(Job(1, a_buf=1, r_buf=2), Rq())    # and the queue works again
     await acc.read_matrix(2, 1)
@@ -420,7 +484,7 @@ async def axis_stalls_and_framing(dut):
     await FallingEdge(dut.i_clk)
     dut.m_axis_tready.value = 1
     assert await reader == rows
-    await acc.host.tx.send([(addrs[0], 0), (123, 1)])
+    await acc.host.a.send([(addrs[0], 0), (123, 1)])
     assert await acc.host.read(addrs[:1]) == rows[:1]
     assert await acc.apb.read(CSR_EVENTS) == (EV_ADDR_ERR, 0)
 
@@ -428,33 +492,187 @@ async def axis_stalls_and_framing(dut):
 @cocotb.test()
 async def axis_reset_and_boundary(dut):
     acc = await setup(dut)
+    a_end, w_end = buf_addr(A_BUFS[-1], BUF_ROWS-1), buf_addr(W_BUFS[-1], BUF_ROWS-1)
     end = buf_addr(NBUFS-1, BUF_ROWS-1)
     await acc.host.write([(0, 17)])
-    await acc.host.tx.send([(end, 0), (1, 0), (2, 0), (3, 0), (4, 1)])
-    assert await acc.host.read([end, 0]) == [1 + (2 << 64), 17]
-    assert await acc.apb.read(CSR_EVENTS) == (EV_ADDR_ERR, 0)
-    await acc.host.tx.send([(0, 0), (42, 0)])
+    # a burst from the last A row runs into a W bank: the first row lands, the second is dropped
+    await acc.host.a.send([(a_end, 0), (1, 0), (2, 0), (3, 0), (4, 1)])
+    assert await acc.host.read([a_end]) == [1 + (2 << 64)]
+    await acc.take_addr_err("s_axis_a burst into a W bank")
+    # the same at the end of the W banks, into an R bank
+    await acc.host.w.send([(w_end, 0), (1, 0), (2, 0), (3, 0), (4, 1)])
+    await acc.take_addr_err("s_axis_w burst into an R bank")
+    # the map ends in an R bank: its row is dropped, then the burst runs off the end
+    await acc.host.a.send([(end, 0), (1, 0), (2, 0), (3, 0), (4, 1)])
+    await acc.take_addr_err("s_axis_a burst off the end of the map")
+    # a read burst off the end returns zeros past it
+    last = await acc.host.read([end])
+    await acc.host.a.send([(end | (1 << 32), 1)])
+    assert await acc.host.receive([2]) == [last[0], 0]
+    await acc.take_addr_err("read burst off the end of the map")
+    await acc.host.a.send([(0, 0), (42, 0)])
+    await acc.host.w.send([(w_end, 0), (42, 0)])
     await FallingEdge(dut.i_clk)
     dut.i_rstn.value = 0
     await ClockCycles(dut.i_clk_io, 3)
     dut.i_rstn.value = 1
     await ClockCycles(dut.i_clk_io, 4)
     assert await acc.host.read([0]) == [17]
+    assert not await acc.events() & EV_ADDR_ERR
 
 
 @cocotb.test()
 async def every_buffer_every_role(dut):
-    """Every physical pair serves W, A and R; distinct signed lanes check both halves."""
+    """Every bank in each role it can hold: each A bank as input and as loop-back output, both R
+    banks, every weight slot of both W banks. Distinct signed lanes check both halves."""
     acc = await setup(dut)
     weights = [[int(r == c) for c in range(N)] for r in range(N)]
-    for w_buf in range(NBUFS):
-        a_buf, r_buf = (w_buf + 1) % NBUFS, (w_buf + 2) % NBUFS
-        acts = [[((w_buf * 17 + row * 11 + lane * 7) % 101) - 50
-                 for lane in range(N)] for row in range(5)]
-        await acc.write_weights(w_buf, w_buf % W_SLOTS, weights)
+    loops = [A_BUFS[(i + 1) % len(A_BUFS)] for i in range(len(A_BUFS))]
+    outs = loops + [R_BUFS[i % len(R_BUFS)] for i in range(len(A_BUFS))]
+    for i, r_buf in enumerate(outs):
+        a_buf = A_BUFS[i % len(A_BUFS)]
+        w_buf, w_slot = W_BUFS[i % len(W_BUFS)], (i // len(W_BUFS)) % W_SLOTS
+        acts = [[((i * 17 + row * 11 + lane * 7) % 101) - 50 for lane in range(N)] for row in range(5)]
+        await acc.write_weights(w_buf, w_slot, weights)
         await acc.write_matrix(a_buf, acts)
-        await acc.push(Job(len(acts), a_buf, r_buf, w_buf, w_buf % W_SLOTS), Rq())
+        await acc.push(Job(len(acts), a_buf, r_buf, w_buf, w_slot), Rq())
         got = await acc.read_matrix(r_buf, len(acts))
-        assert got == acts, f"identity GEMM failed: W=B{w_buf}, A=B{a_buf}, R=B{r_buf}"
+        assert got == acts, f"identity GEMM failed: W=B{w_buf}.{w_slot}, A=B{a_buf}, R=B{r_buf}"
         await acc.wait_idle()
-        dut._log.info("BUFFER ROLE PASS: W=B%d A=B%d R=B%d; all 16 lanes", w_buf, a_buf, r_buf)
+        dut._log.info("BUFFER ROLE PASS: W=B%d slot %d A=B%d R=B%d; all 16 lanes", w_buf, w_slot, a_buf, r_buf)
+    assert not await acc.events() & EV_ADDR_ERR
+
+
+@cocotb.test()
+async def successive_requant_configs(dut):
+    """Change all metadata at adjacent row boundaries, including one-row jobs."""
+    acc = await setup(dut)
+    rng = random.Random(174)
+    weights = [[int(i == j) for j in range(N)] for i in range(N)]
+    activations = random_matrix(rng, BUF_ROWS)
+    await acc.write_weights(W_BUFS[0], 0, weights)
+    await acc.write_matrix(1, activations)
+    probe = FeedProbe(dut)
+    cases = [(BUF_ROWS, Rq(mult=1, shift=0, zp=1)),
+             (1, Rq(mult=3, shift=2, zp=-17)),
+             (1, Rq(mult=65535, shift=31, zp=44)),
+             (4, Rq(mult=129, shift=8, zp=9))]
+    outs = (A_BUFS[2], A_BUFS[3], R_BUFS[0], R_BUFS[1])
+    for i, (rows, rq) in enumerate(cases):
+        await acc.push(Job(rows, a_buf=1, r_buf=outs[i], reuse_w=i > 0), rq)
+    await acc.wait_idle()
+    for i, (rows, rq) in enumerate(cases):
+        assert await acc.read_matrix(outs[i], rows) == gemm_rq(activations[:rows], weights, rq)
+    if _has_rtl_hierarchy() and IO_DIV <= 4:
+        assert len(probe.cycles) == BUF_ROWS + 6
+        assert not probe.gaps(), probe.gaps()
+
+
+# Buffer roles
+@cocotb.test()
+async def invalid_jobs(dut):
+    """A job outside the buffer roles, or in place (r_buf = a_buf), is dropped with addr_err:
+    nothing is queued or run."""
+    acc = await setup(dut)
+    rng = random.Random(12)
+    bad = [Job(1, a, r, w) for a in range(NBUFS) for r in range(NBUFS) for w in range(NBUFS)]
+    bad += [Job(1, a, r, 0, reuse_w=True) for a in range(NBUFS) for r in range(NBUFS)]
+    bad = [job for job in bad if not job.valid()]
+    assert len(bad) == 8**3 - 4 * 5 * 2 + 8**2 - 4 * 5
+    # in place: one A bank as input and output, rejected even with a W bank or reuse_w
+    in_place = [job for job in bad if job.a_buf == job.r_buf and job.a_buf in A_BUFS]
+    assert len(in_place) == 4 * 8 + 4
+    for job in bad:
+        assert await acc.apb.write(CSR_JOB, job.word()) == 0
+        assert await acc.events() == EV_ADDR_ERR, job
+        assert await acc.status() == 0, job             # not queued, not busy, nothing done
+        assert await acc.apb.write(CSR_EVENTS, EV_ADDR_ERR) == 0
+    # reuse_w ignores w_buf
+    w, a = random_matrix(rng, N), random_matrix(rng, 4)
+    await acc.write_weights(W_BUFS[1], 2, w)
+    await acc.write_matrix(A_BUFS[3], a)
+    rq = random_rq(rng)
+    await acc.push(Job(4, A_BUFS[3], R_BUFS[0], W_BUFS[1], 2), rq)
+    await acc.push(Job(4, A_BUFS[3], A_BUFS[0], R_BUFS[1], reuse_w=True), rq)
+    assert await acc.read_matrix(R_BUFS[0], 4) == gemm_rq(a, w, rq)
+    assert await acc.read_matrix(A_BUFS[0], 4) == gemm_rq(a, w, rq)
+    await acc.wait_idle()
+    assert status_jobs_done(await acc.status()) == 2
+    assert await acc.events() == EV_DONE
+
+
+@cocotb.test()
+async def port_roles(dut):
+    """Each port reaches only its banks. Other writes are dropped and other reads return zeros,
+    with addr_err; a read command on the weight port returns nothing."""
+    acc = await setup(dut)
+    rng = random.Random(11)
+    w, a = random_matrix(rng, N), random_matrix(rng, 4)
+    rq = random_rq(rng)
+    await acc.write_weights(W_BUFS[0], 1, w)
+    await acc.write_matrix(A_BUFS[2], a)
+    assert not await acc.events() & EV_ADDR_ERR
+    await acc.write_weights(W_BUFS[0], 1, random_matrix(rng, N), port="a")
+    await acc.take_addr_err("W bank written on s_axis_a")
+    await acc.write_matrix(A_BUFS[2], random_matrix(rng, 4), port="w")
+    await acc.take_addr_err("A bank written on s_axis_w")
+    assert await acc.read_matrix(A_BUFS[2], 4) == a, "s_axis_w wrote an A bank"
+    await acc.push(Job(4, A_BUFS[2], R_BUFS[1], W_BUFS[0], 1), rq)
+    exp = gemm_rq(a, w, rq)
+    assert await acc.read_matrix(R_BUFS[1], 4) == exp, "s_axis_a wrote a W bank"
+    for port in "aw":
+        await acc.write_matrix(R_BUFS[1], random_matrix(rng, 4), port=port)
+        await acc.take_addr_err(f"R bank written on s_axis_{port}")
+    assert await acc.read_matrix(R_BUFS[1], 4) == exp, "the host wrote an R bank"
+    assert await acc.host.read([buf_addr(W_BUFS[1], 0), buf_addr(W_BUFS[0], 17)]) == [0, 0]
+    await acc.take_addr_err("W bank read")
+    await acc.host.w.send([(buf_addr(A_BUFS[2], 0) | (3 << 32), 1)])
+    for _ in range(40):
+        await RisingEdge(dut.i_clk)
+        assert not dut.m_axis_tvalid.value, "read command on s_axis_w answered"
+    await acc.take_addr_err("read command on s_axis_w")
+    # both ports still work
+    w2 = random_matrix(rng, N)
+    await acc.write_weights(W_BUFS[1], 3, w2)
+    await acc.push(Job(4, A_BUFS[2], R_BUFS[0], W_BUFS[1], 3), rq)
+    assert await acc.read_matrix(R_BUFS[0], 4) == gemm_rq(a, w2, rq)
+    assert await acc.events() == EV_DONE
+
+
+@cocotb.test()
+async def weight_port_concurrency(dut):
+    """Weight-port writes run at full rate alongside compute and activation-port traffic."""
+    acc = await setup(dut)
+    probe = FeedProbe(dut)
+    rng = random.Random(13)
+    slots = await acc.load_slots(rng, W_BUFS[0])
+    a = random_matrix(rng, BUF_ROWS)
+    await acc.write_matrix(A_BUFS[0], a)
+    rq = random_rq(rng)
+    outs = (R_BUFS[0], R_BUFS[1], A_BUFS[2], A_BUFS[3])
+    for j in range(QUEUE):
+        await acc.push(Job(BUF_ROWS, A_BUFS[0], outs[j], W_BUFS[0], j), rq)
+    # while those run: every slot of the other W bank, and a new A in A1
+    w_next = [random_matrix(rng, N) for _ in range(W_SLOTS)]
+    a_next = random_matrix(rng, BUF_ROWS)
+    t0 = now_cycles()
+
+    async def timed(coro):
+        await coro
+        return now_cycles() - t0
+
+    tw = cocotb.start_soon(timed(acc.host.write(
+        ((buf_addr(W_BUFS[1], s * N + r), pack_row(v)) for s, w in enumerate(w_next) for r, v in enumerate(w)), "w")))
+    ta = cocotb.start_soon(timed(acc.write_matrix(A_BUFS[1], a_next)))
+    t_w, t_a = await tw, await ta
+    fed = [c for c in probe.cycles if t0 <= c <= t0 + max(t_w, t_a)]
+    dut._log.info(f"{BUF_ROWS} weight rows in {t_w} cycles and {BUF_ROWS} activation rows in {t_a} cycles, "
+                  f"concurrently; {len(fed)} rows fed to the array meanwhile")
+    assert t_w <= 2 * BUF_ROWS + 3 and t_a <= 2 * BUF_ROWS + 3, "host ports stalled"
+    if _has_rtl_hierarchy():
+        assert len(fed) > BUF_ROWS, "the array was not computing during the host writes"
+    for j in range(QUEUE):
+        assert await acc.read_matrix(outs[j], BUF_ROWS) == gemm_rq(a, slots[j], rq), f"job {j}"
+    for s in range(W_SLOTS):
+        await acc.push(Job(BUF_ROWS, A_BUFS[1], R_BUFS[s % 2], W_BUFS[1], s), rq)
+        assert await acc.read_matrix(R_BUFS[s % 2], BUF_ROWS) == gemm_rq(a_next, w_next[s], rq), f"slot {s}"

@@ -13,6 +13,11 @@ ROW_BYTES, BUF_ROWS, NBUFS = P["row_bytes"], P["buf_rows"], P["nbufs"]
 W_SLOTS, QUEUE = P["w_slots"], P["job_queue"]
 HOST_ADDR_W = P["host_addr_w"]
 
+# Fixed buffer roles (array_pkg.sv): A activations and loop-back results, W weights, R results.
+A_BUFS = range(0, P["a_bufs"])
+W_BUFS = range(P["w_base"], P["w_base"] + P["w_bufs"])
+R_BUFS = range(P["r_base"], P["r_base"] + P["r_bufs"])
+
 # CSR map (csr/accelerator.rdl)
 CSR_CTRL, CSR_STATUS, CSR_JOB, CSR_RQ, CSR_EVENTS = 0x00, 0x04, 0x08, 0x0C, 0x10
 CTRL_IRQ_EN = 1 << 0
@@ -34,6 +39,15 @@ def status_jobs_done(status: int) -> int:
 def buf_addr(buf: int, row: int) -> int:
     """Host byte address of one buffer row."""
     return (buf * BUF_ROWS + row) * ROW_BYTES
+
+
+def addr_buf(addr: int) -> int:
+    return addr // (BUF_ROWS * ROW_BYTES)
+
+
+def port_of(addr: int) -> str:
+    """The host port that writes this address: 'w' for the W banks, else 'a'."""
+    return "w" if addr_buf(addr) in W_BUFS else "a"
 
 
 def pack_row(values: Sequence[int]) -> int:
@@ -64,13 +78,18 @@ class Job:
     rows: int                 # M
     a_buf: int
     r_buf: int
-    w_buf: int = 0
+    w_buf: int = W_BUFS[0]
     w_slot: int = 0
     reuse_w: bool = False
 
     def word(self) -> int:
         return ((self.rows - 1) | (self.a_buf << 8) | (self.r_buf << 12) | (self.w_buf << 16)
                 | (self.w_slot << 20) | (int(self.reuse_w) << 24))
+
+    def valid(self) -> bool:
+        """A job reads an A bank, writes another A or an R bank, and loads W from a W bank unless reuse_w."""
+        return (self.a_buf in A_BUFS and (self.r_buf in A_BUFS or self.r_buf in R_BUFS)
+                and self.r_buf != self.a_buf and (self.reuse_w or self.w_buf in W_BUFS))
 
 
 def gemm(a: Sequence[Sequence[int]], w: Sequence[Sequence[int]], acc_w: int = ACC_W) -> list[list[int]]:

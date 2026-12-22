@@ -1,4 +1,4 @@
-# Bus models for APB4 slave and host buffer port
+# Bus models for APB4 slave and host buffer ports
 from __future__ import annotations
 
 from collections import deque
@@ -83,10 +83,15 @@ class _Channel:
 
 
 class HostPort:
-    def __init__(self, dut, clock):
-        self.dut, self.clock = dut, clock
-        self.tx = _Channel(clock, dut.s_axis_tvalid, dut.s_axis_tready,
-                           (dut.s_axis_tdata, dut.s_axis_tlast))
+    """s_axis_a carries activation writes and read commands, answered on m_axis; s_axis_w carries
+    weight writes. port_of(addr) picks the port for each written row."""
+
+    def __init__(self, dut, clock, port_of=lambda addr: "a"):
+        self.dut, self.clock, self.port_of = dut, clock, port_of
+        self.a = _Channel(clock, dut.s_axis_a_tvalid, dut.s_axis_a_tready,
+                          (dut.s_axis_a_tdata, dut.s_axis_a_tlast))
+        self.w = _Channel(clock, dut.s_axis_w_tvalid, dut.s_axis_w_tready,
+                          (dut.s_axis_w_tdata, dut.s_axis_w_tlast))
         dut.m_axis_tready.value = 1
         self.responses = deque()
         cocotb.start_soon(self._monitor())
@@ -110,28 +115,34 @@ class HostPort:
                 self.responses.append(beat)
 
     @staticmethod
-    def bursts(beats):
+    def bursts(beats, port_of=lambda addr: "a"):
         group = []
         for addr, data in beats:
-            if group and (len(group) == 64 or addr != group[-1][0] + 16 or addr >= 8192 or addr % 16):
+            if group and (len(group) == 64 or addr != group[-1][0] + 16 or addr >= 8192 or addr % 16
+                          or port_of(addr) != port_of(group[-1][0])):
                 yield group
                 group = []
             group.append((addr, data))
         if group:
             yield group
 
-    async def write(self, beats):
-        packet = []
-        for group in self.bursts(beats):
+    async def write(self, beats, port: str | None = None):
+        """One packet per burst on port, or on port_of(addr); the two ports send concurrently."""
+        route = self.port_of if port is None else (lambda addr: port)
+        packets = {"a": [], "w": []}
+        for group in self.bursts(beats, route):
+            packet = packets[route(group[0][0])]
             packet.append((group[0][0], 0))
             for i, (_, data) in enumerate(group):
                 packet.extend([(data & ((1 << 64)-1), 0), (data >> 64, int(i == len(group)-1))])
-        await self.tx.send(packet)
+        sends = [cocotb.start_soon(getattr(self, p).send(beats)) for p, beats in packets.items() if beats]
+        for send in sends:
+            await send
 
     async def read(self, addrs):
         groups = list(self.bursts((a, None) for a in addrs))
         assert not self.responses
-        await self.tx.send((g[0][0] | ((len(g)-1) << 32), 1) for g in groups)
+        await self.a.send((g[0][0] | ((len(g)-1) << 32), 1) for g in groups)
         return await self.receive([len(g) for g in groups])
 
     async def receive(self, lengths):

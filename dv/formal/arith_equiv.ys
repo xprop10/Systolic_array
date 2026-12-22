@@ -5,13 +5,13 @@ script dv/formal/rq_mul.ys
 design -reset
 script dv/formal/io_bridge.ys
 design -reset
-read_slang rtl/array_pkg.sv rtl/pe/fa_n.sv rtl/pe/mac_n.sv rtl/requant/requant_pkg.sv rtl/requant/requant.sv dv/formal/clkgate_ungated.sv dv/formal/arith_equiv.sv --top arith_equiv
+read_slang rtl/array_pkg.sv rtl/pe/fa_n.sv rtl/pe/mac_n.sv rtl/requant/requant_pkg.sv rtl/array/delay_line.sv rtl/requant/requant.sv dv/formal/clkgate_ungated.sv dv/formal/arith_equiv.sv --top arith_equiv
 prep -flatten -top arith_equiv
 # drop the requant columns the proof doesn't check
 opt_clean
 # mac is combinational; -seq 1 since yosys 0.7x won't take requant's flops in a plain proof
 sat -verify -seq 1 -prove ok_mac 1
 sat -verify -seq 1 -prove ok_carry 1
-# requant at fixed mults, rq_mul.ys has the multiply. any start state, 5 cycles fill the pipe
-sat -verify -seq 6 -prove-skip 5 -set rq[28:13] 16'h0001 -prove ok_rq 1
-sat -verify -seq 6 -prove-skip 5 -set rq[28:13] 16'h8001 -prove ok_rq 1
+# requant at fixed mults, rq_mul.ys has the multiply. any start state, 16 column delays + 5 arithmetic stages
+sat -verify -seq 22 -prove-skip 21 -set rq[28:13] 16'h0001 -prove ok_rq 1
+sat -verify -seq 22 -prove-skip 21 -set rq[28:13] 16'h8001 -prove ok_rq 1
